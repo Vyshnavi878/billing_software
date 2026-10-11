@@ -8,8 +8,9 @@ import {
   IndianRupee, FileText, Users, Clock, TrendingUp,
   ArrowUpRight, ArrowDownRight, Plus, Receipt, Package,
   CreditCard, TrendingDown, Eye, ChevronRight,
-  AlertTriangle, Zap, ShoppingBag, Calendar,
+  AlertTriangle, Zap, ShoppingBag, Calendar, Sparkles, ArrowRight,
 } from 'lucide-react';
+import { useApp } from '../context/AppContext';
 import {
   mockDashboardStats,
   mockRevenueData,
@@ -71,6 +72,7 @@ const ChartTooltip = ({ active, payload, label }: any) => {
 // ─── Main Dashboard ───────────────────────────────────────────────────────────
 
 const DashboardPage: React.FC = () => {
+  const { ownerSubscription } = useApp();
   const stats = mockDashboardStats;
   const navigate = useNavigate();
   const [chartRange, setChartRange] = useState<DateRange>('week');
@@ -107,6 +109,57 @@ const DashboardPage: React.FC = () => {
           </p>
         </div>
       </div>
+
+      {/* ── Trial Status in Dashboard ────────────────────────────────────── */}
+      {ownerSubscription.state === 'trial' && (
+        <div className={`p-4 sm:p-5 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-4 transition-all shadow-xs ${
+          (ownerSubscription.trialDaysRemaining ?? 0) <= 3
+            ? 'bg-gradient-to-r from-orange-50/90 via-amber-50 to-orange-50/90 border-orange-200'
+            : (ownerSubscription.trialDaysRemaining ?? 0) <= 7
+            ? 'bg-gradient-to-r from-amber-50/80 via-yellow-50/80 to-amber-50/80 border-amber-200'
+            : 'bg-gradient-to-r from-indigo-50/70 via-primary-50/40 to-indigo-50/70 border-indigo-100'
+        }`}>
+          <div className="flex items-start sm:items-center gap-3.5">
+            <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 shadow-xs ${
+              (ownerSubscription.trialDaysRemaining ?? 0) <= 3
+                ? 'bg-orange-500 text-white'
+                : (ownerSubscription.trialDaysRemaining ?? 0) <= 7
+                ? 'bg-amber-500 text-white'
+                : 'bg-primary-600 text-white'
+            }`}>
+              <Sparkles className="w-5 h-5" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="font-bold text-slate-900 text-sm">
+                  14-Day Free Trial: {ownerSubscription.trialDaysRemaining ?? 8} Days Remaining
+                </span>
+                <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-white text-slate-700 border border-slate-200">
+                  Status: Free Trial
+                </span>
+              </div>
+              <p className="text-xs text-slate-600 mt-0.5">
+                Trial period: <strong>{ownerSubscription.trialStartDate || 'Day 1'}</strong> to{' '}
+                <strong>{ownerSubscription.trialExpiryDate || ownerSubscription.expiryDate}</strong>.
+                {(ownerSubscription.trialDaysRemaining ?? 0) <= 7
+                  ? ' Select a subscription plan now to prevent restriction to invoice and inventory creation.'
+                  : ' All business features, GST invoices, and reports are fully accessible.'}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => navigate('/subscription')}
+              className="btn-primary py-2 px-4 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shadow-md shadow-primary-600/20"
+            >
+              <span>{(ownerSubscription.trialDaysRemaining ?? 0) <= 7 ? 'Choose Plan' : 'View Plans'}</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* ── KPI Cards ────────────────────────────────────────────────────── */}
       {/* Desktop: 5 cards in a row; Mobile: 2x2 grid (most important first) */}

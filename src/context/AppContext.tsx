@@ -1,14 +1,77 @@
 import React, { createContext, useContext, useState, useCallback } from 'react';
-import type { Owner, Store, Invoice, Product, Customer, Payment, Expense, StockMovement, InvoiceSettings, PaymentMethodConfig, GSTSettings, Notification } from '../types';
-import { mockOwner, mockStore, mockInvoices, mockProducts, mockCustomers, mockPayments, mockExpenses, mockStockMovements, mockNotifications } from '../data/mockData';
+import type {
+  Owner, Store, Invoice, Product, Customer, Payment, Expense,
+  StockMovement, InvoiceSettings, PaymentMethodConfig, GSTSettings, Notification,
+  UserRole, Tenant, SubscriptionPlan, TenantSubscription, AuditLog, TenantStatus,
+  AdminSubscriptionPayment, AdminCoupon, AdminNotification, AdminPlatformSettings,
+  OwnerSubscriptionState, OwnerSubscriptionDetails,
+} from '../types';
+import {
+  mockOwner, mockStore, mockInvoices, mockProducts, mockCustomers,
+  mockPayments, mockExpenses, mockStockMovements, mockNotifications,
+  mockTenants, mockSubscriptionPlans, mockTenantSubscriptions, mockAuditLogs,
+  mockAdminSubscriptionPayments, mockAdminCoupons, mockAdminNotifications, mockAdminPlatformSettings,
+} from '../data/mockData';
 
 export interface ToastNotification {
   id: string;
   message: string;
-  type: 'success' | 'error' | 'info';
+  type: 'success' | 'error' | 'info' | 'warning';
 }
 
 interface AppContextType {
+  // Multi-tenant & Role
+  currentRole: UserRole;
+  setRole: (role: UserRole) => void;
+  tenants: Tenant[];
+  currentTenant: Tenant;
+  setCurrentTenant: (tenant: Tenant) => void;
+  updateTenantStatus: (id: string, status: TenantStatus) => void;
+  subscriptionPlans: SubscriptionPlan[];
+  addSubscriptionPlan: (plan: Omit<SubscriptionPlan, 'id'>) => void;
+  updateSubscriptionPlan: (plan: SubscriptionPlan) => void;
+  archiveSubscriptionPlan: (id: string) => void;
+  tenantSubscriptions: TenantSubscription[];
+  auditLogs: AuditLog[];
+  addAuditLog: (entry: Omit<AuditLog, 'id' | 'timestamp'>) => void;
+
+  // Platform Admin specific
+  isAdminAuthenticated: boolean;
+  adminLogin: (email: string, password: string) => Promise<boolean>;
+  adminLogout: () => void;
+  adminSubscriptionPayments: AdminSubscriptionPayment[];
+  adminCoupons: AdminCoupon[];
+  addCoupon: (coupon: Omit<AdminCoupon, 'id' | 'usedCount'>) => void;
+  updateCoupon: (coupon: AdminCoupon) => void;
+  toggleCouponStatus: (id: string) => void;
+  adminNotifications: AdminNotification[];
+  unreadAdminNotificationsCount: number;
+  markAdminNotificationRead: (id: string) => void;
+  deleteAdminNotification: (id: string) => void;
+  adminSettings: AdminPlatformSettings;
+  updateAdminSettings: (data: Partial<AdminPlatformSettings>) => void;
+
+  // Business Owner Subscription Access States
+  ownerSubscription: OwnerSubscriptionDetails;
+  setOwnerSubscriptionState: (state: OwnerSubscriptionState, customDays?: number) => void;
+  setOwnerSubscriptionDetails: (details: Partial<OwnerSubscriptionDetails>) => void;
+  setReadOnlyAllowed: (allowed: boolean) => void;
+  renewOwnerSubscription: (planId?: string, cycle?: 'monthly' | 'yearly') => void;
+  cancelOwnerSubscription: () => void;
+  registerBusiness: (data: {
+    businessName: string;
+    ownerName: string;
+    email: string;
+    phone?: string;
+    businessType?: string;
+  }) => void;
+  processMockPayment: (params: {
+    planId: string;
+    cycle: 'monthly' | 'yearly';
+    simulateOutcome: 'success' | 'failure' | 'cancelled';
+    paymentMethod?: 'upi' | 'card' | 'net_banking';
+  }) => Promise<{ success: boolean; reference?: string; message?: string }>;
+
   owner: Owner;
   store: Store;
   isAuthenticated: boolean;
@@ -42,7 +105,7 @@ interface AppContextType {
   updateInvoiceSettings: (data: Partial<InvoiceSettings>) => void;
   updatePaymentMethods: (methods: PaymentMethodConfig[]) => void;
   updateGstSettings: (data: Partial<GSTSettings>) => void;
-  showToast: (message: string, type?: 'success' | 'error' | 'info') => void;
+  showToast: (message: string, type?: 'success' | 'error' | 'info' | 'warning') => void;
   addInvoice: (invoice: Invoice) => void;
   updateInvoice: (invoice: Invoice) => void;
   getInvoice: (idOrNumber: string) => Invoice | undefined;
@@ -67,6 +130,29 @@ interface AppContextType {
 const AppContext = createContext<AppContextType | undefined>(undefined);
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  // Multi-tenant & Role state
+  const [currentRole, setCurrentRoleState] = useState<UserRole>(() => {
+    const saved = localStorage.getItem('billing_active_role') as UserRole | null;
+    return saved && ['platform_admin', 'business_owner', 'shop_customer'].includes(saved)
+      ? saved
+      : 'business_owner';
+  });
+
+  const [tenants, setTenants] = useState<Tenant[]>(mockTenants);
+  const [currentTenant, setCurrentTenantState] = useState<Tenant>(() => mockTenants[0]);
+  const [subscriptionPlans, setSubscriptionPlans] = useState<SubscriptionPlan[]>(mockSubscriptionPlans);
+  const [tenantSubscriptions, setTenantSubscriptions] = useState<TenantSubscription[]>(mockTenantSubscriptions);
+  const [auditLogs, setAuditLogs] = useState<AuditLog[]>(mockAuditLogs);
+
+  // Platform Admin Auth & States
+  const [isAdminAuthenticated, setIsAdminAuthenticated] = useState<boolean>(() => {
+    return localStorage.getItem('billing_admin_auth') !== 'false';
+  });
+  const [adminSubscriptionPayments, setAdminSubscriptionPayments] = useState<AdminSubscriptionPayment[]>(mockAdminSubscriptionPayments);
+  const [adminCoupons, setAdminCoupons] = useState<AdminCoupon[]>(mockAdminCoupons);
+  const [adminNotifications, setAdminNotifications] = useState<AdminNotification[]>(mockAdminNotifications);
+  const [adminSettings, setAdminSettings] = useState<AdminPlatformSettings>(mockAdminPlatformSettings);
+
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => {
     return localStorage.getItem('billing_auth') !== 'false';
   });
@@ -121,15 +207,492 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [notifications, setNotifications] = useState<Notification[]>(mockNotifications);
   const [toast, setToast] = useState<ToastNotification | null>(null);
 
-  const unreadNotificationsCount = notifications.filter(n => !n.read).length;
-
-  const showToast = useCallback((message: string, type: 'success' | 'error' | 'info' = 'success') => {
+  const showToast = useCallback((message: string, type: 'success' | 'error' | 'info' | 'warning' = 'success') => {
     const id = `toast-${Date.now()}`;
     setToast({ id, message, type });
     setTimeout(() => {
       setToast(prev => (prev?.id === id ? null : prev));
     }, 3000);
   }, []);
+
+  // Centralized Days Remaining Calculation Helper
+  const calculateDaysRemaining = (dateStr?: string): number => {
+    if (!dateStr) return 0;
+    const target = new Date(dateStr);
+    const now = new Date();
+    target.setHours(23, 59, 59, 999);
+    now.setHours(0, 0, 0, 0);
+    const diffTime = target.getTime() - now.getTime();
+    return Math.max(0, Math.ceil(diffTime / (1000 * 60 * 60 * 24)));
+  };
+
+  // Business Owner Subscription State & Demo Access Restrictor
+  const [ownerSubscription, setOwnerSubscription] = useState<OwnerSubscriptionDetails>(() => {
+    const savedDetailsStr = localStorage.getItem('billing_mock_sub_details');
+    if (savedDetailsStr) {
+      try {
+        const parsed = JSON.parse(savedDetailsStr) as OwnerSubscriptionDetails;
+        const daysRem = calculateDaysRemaining(parsed.trialExpiryDate || parsed.expiryDate);
+        let state = parsed.state;
+        if (parsed.isTrial && !parsed.hasPaidSubscription && daysRem <= 0) {
+          state = 'trial_expired';
+        }
+        return {
+          ...parsed,
+          state,
+          trialDaysRemaining: daysRem,
+        };
+      } catch (e) {
+        // Fall back to default
+      }
+    }
+
+    const saved = localStorage.getItem('billing_mock_sub_state') as OwnerSubscriptionState | null;
+    const validStates: OwnerSubscriptionState[] = [
+      'active', 'trial', 'trial_expired', 'expiring_soon', 'grace_period', 'expired_restricted', 'cancelled', 'suspended'
+    ];
+    const state: OwnerSubscriptionState = saved && validStates.includes(saved) ? saved : 'active';
+    const now = new Date();
+    const todayStr = now.toISOString().split('T')[0];
+    const trialExp = new Date(now.getTime() + 8 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+    const activeExp = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+
+    return {
+      planId: 'plan-growth',
+      planName: 'Growth Plan',
+      state,
+      billingCycle: 'monthly',
+      amount: 2499,
+      startDate: '2024-03-15',
+      expiryDate: state === 'trial' ? trialExp : state === 'trial_expired' ? '2026-10-05' : state === 'expiring_soon' ? '2026-10-18' : state === 'grace_period' ? '2026-10-11' : state === 'expired_restricted' ? '2026-10-05' : activeExp,
+      trialStartDate: '2026-10-01',
+      trialExpiryDate: state === 'trial_expired' ? '2026-10-05' : trialExp,
+      trialDaysRemaining: state === 'trial' ? 8 : 0,
+      isTrial: state === 'trial' || state === 'trial_expired',
+      hasPaidSubscription: state === 'active' || state === 'expiring_soon' || state === 'grace_period' || state === 'expired_restricted',
+      gracePeriodDaysRemaining: 4,
+      paidThroughDate: activeExp,
+      suspensionReason: 'Payment authorization required / compliance verification pending',
+      readOnlyAllowed: true,
+    };
+  });
+
+  const setOwnerSubscriptionState = useCallback((state: OwnerSubscriptionState, customDays?: number) => {
+    localStorage.setItem('billing_mock_sub_state', state);
+    setOwnerSubscription(prev => {
+      const now = new Date();
+      const todayStr = now.toISOString().split('T')[0];
+      let expiryDate = prev.expiryDate;
+      let trialStartDate = prev.trialStartDate || todayStr;
+      let trialExpiryDate = prev.trialExpiryDate || prev.expiryDate;
+      let trialDaysRemaining = prev.trialDaysRemaining ?? 0;
+      let gracePeriodDaysRemaining = prev.gracePeriodDaysRemaining;
+      let paidThroughDate = prev.paidThroughDate;
+      let isTrial = prev.isTrial;
+      let hasPaidSubscription = prev.hasPaidSubscription;
+
+      if (state === 'active') {
+        expiryDate = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+        paidThroughDate = expiryDate;
+        hasPaidSubscription = true;
+        isTrial = false;
+        trialDaysRemaining = 0;
+      } else if (state === 'trial') {
+        const days = customDays !== undefined ? customDays : 8;
+        trialDaysRemaining = days;
+        isTrial = true;
+        hasPaidSubscription = false;
+        const tExp = new Date(now.getTime() + days * 24 * 60 * 60 * 1000);
+        trialExpiryDate = tExp.toISOString().split('T')[0];
+        expiryDate = trialExpiryDate;
+      } else if (state === 'trial_expired') {
+        trialDaysRemaining = 0;
+        isTrial = true;
+        hasPaidSubscription = false;
+        const tExp = new Date(now.getTime() - 1 * 24 * 60 * 60 * 1000);
+        trialExpiryDate = tExp.toISOString().split('T')[0];
+        expiryDate = trialExpiryDate;
+      } else if (state === 'expiring_soon') {
+        expiryDate = new Date(now.getTime() + 3 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+        hasPaidSubscription = true;
+        isTrial = false;
+      } else if (state === 'grace_period') {
+        gracePeriodDaysRemaining = 4;
+        expiryDate = new Date(now.getTime() - 2 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+        hasPaidSubscription = true;
+        isTrial = false;
+      } else if (state === 'expired_restricted') {
+        expiryDate = new Date(now.getTime() - 5 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+        hasPaidSubscription = true;
+        isTrial = false;
+      } else if (state === 'cancelled') {
+        paidThroughDate = new Date(now.getTime() + 15 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+      }
+
+      const updated: OwnerSubscriptionDetails = {
+        ...prev,
+        state,
+        expiryDate,
+        trialStartDate,
+        trialExpiryDate,
+        trialDaysRemaining,
+        isTrial,
+        hasPaidSubscription,
+        gracePeriodDaysRemaining,
+        paidThroughDate,
+      };
+      localStorage.setItem('billing_mock_sub_details', JSON.stringify(updated));
+      return updated;
+    });
+    showToast(`Subscription state changed to ${state.replace('_', ' ').toUpperCase()}`, 'info');
+  }, [showToast]);
+
+  const setOwnerSubscriptionDetails = useCallback((details: Partial<OwnerSubscriptionDetails>) => {
+    setOwnerSubscription(prev => {
+      const updated = { ...prev, ...details };
+      localStorage.setItem('billing_mock_sub_details', JSON.stringify(updated));
+      return updated;
+    });
+  }, []);
+
+  const setReadOnlyAllowed = useCallback((allowed: boolean) => {
+    setOwnerSubscription(prev => {
+      const updated = { ...prev, readOnlyAllowed: allowed };
+      localStorage.setItem('billing_mock_sub_details', JSON.stringify(updated));
+      return updated;
+    });
+    showToast(`Read-only records mode ${allowed ? 'enabled' : 'disabled'}`, 'info');
+  }, [showToast]);
+
+  const renewOwnerSubscription = useCallback((planId?: string, cycle?: 'monthly' | 'yearly') => {
+    const targetPlan = subscriptionPlans.find(p => p.id === planId) || subscriptionPlans[1];
+    const now = new Date();
+    const paidThrough = new Date(now.getTime() + ((cycle || 'monthly') === 'yearly' ? 365 : 30) * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+
+    setOwnerSubscription(prev => {
+      const updated: OwnerSubscriptionDetails = {
+        ...prev,
+        state: 'active',
+        planId: targetPlan.id,
+        planName: targetPlan.name,
+        billingCycle: cycle || prev.billingCycle,
+        amount: (cycle || prev.billingCycle) === 'yearly' ? targetPlan.priceYearly : targetPlan.priceMonthly,
+        expiryDate: paidThrough,
+        paidThroughDate: paidThrough,
+        isTrial: false,
+        hasPaidSubscription: true,
+        trialDaysRemaining: 0,
+      };
+      localStorage.setItem('billing_mock_sub_state', 'active');
+      localStorage.setItem('billing_mock_sub_details', JSON.stringify(updated));
+      return updated;
+    });
+    showToast('Subscription renewed successfully! All features active.', 'success');
+  }, [subscriptionPlans, showToast]);
+
+  const cancelOwnerSubscription = useCallback(() => {
+    setOwnerSubscription(prev => {
+      const updated: OwnerSubscriptionDetails = {
+        ...prev,
+        state: 'cancelled',
+        paidThroughDate: prev.paidThroughDate || '2026-11-15',
+      };
+      localStorage.setItem('billing_mock_sub_state', 'cancelled');
+      localStorage.setItem('billing_mock_sub_details', JSON.stringify(updated));
+      return updated;
+    });
+    showToast('Subscription cancelled. Active until paid-through date.', 'info');
+  }, [showToast]);
+
+  // Register Business with 14-day Free Trial
+  const registerBusiness = useCallback((data: {
+    businessName: string;
+    ownerName: string;
+    email: string;
+    phone?: string;
+    businessType?: string;
+  }) => {
+    const now = new Date();
+    const todayStr = now.toISOString().split('T')[0];
+    const trialExpiry = new Date(now.getTime() + 14 * 24 * 60 * 60 * 1000);
+    const trialExpiryStr = trialExpiry.toISOString().split('T')[0];
+
+    const newSub: OwnerSubscriptionDetails = {
+      planId: 'plan-growth',
+      planName: 'Growth Plan (14-Day Free Trial)',
+      state: 'trial',
+      billingCycle: 'monthly',
+      amount: 2499,
+      startDate: todayStr,
+      expiryDate: trialExpiryStr,
+      trialStartDate: todayStr,
+      trialExpiryDate: trialExpiryStr,
+      trialDaysRemaining: 14,
+      isTrial: true,
+      hasPaidSubscription: false,
+      paidThroughDate: trialExpiryStr,
+      readOnlyAllowed: true,
+    };
+
+    setOwnerSubscription(newSub);
+    localStorage.setItem('billing_mock_sub_state', 'trial');
+    localStorage.setItem('billing_mock_sub_details', JSON.stringify(newSub));
+    localStorage.setItem('billing_business_registered', 'true');
+
+    setOwner(prev => ({
+      ...prev,
+      name: data.ownerName,
+      email: data.email,
+      phone: data.phone || prev.phone,
+    }));
+
+    setStore(prev => ({
+      ...prev,
+      name: data.businessName,
+    }));
+
+    const newTenantId = `tenant-${Date.now()}`;
+    const newTenant: Tenant = {
+      id: newTenantId,
+      name: data.businessName,
+      slug: data.businessName.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+      domain: `${data.businessName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.billflow.in`,
+      plan: 'growth',
+      status: 'trial',
+      ownerName: data.ownerName,
+      ownerEmail: data.email,
+      ownerPhone: data.phone || '+91 98765 00000',
+      mrr: 2499,
+      currency: 'INR',
+      customerCount: 0,
+      invoiceCount: 0,
+      createdAt: todayStr,
+      renewalDate: trialExpiryStr,
+      trialStartDate: todayStr,
+      trialExpiryDate: trialExpiryStr,
+      trialDaysRemaining: 14,
+      paymentStatus: 'trial',
+      location: 'Bengaluru, Karnataka',
+    };
+
+    setTenants(prev => [newTenant, ...prev.filter(t => t.id !== newTenantId)]);
+    setCurrentTenantState(newTenant);
+    showToast('14-Day Free Trial assigned automatically! No payment required.', 'success');
+  }, [showToast]);
+
+  // Process Mock Checkout Payment (Success, Failure, Cancelled)
+  const processMockPayment = useCallback(async (params: {
+    planId: string;
+    cycle: 'monthly' | 'yearly';
+    simulateOutcome: 'success' | 'failure' | 'cancelled';
+    paymentMethod?: 'upi' | 'card' | 'net_banking';
+  }): Promise<{ success: boolean; reference?: string; message?: string }> => {
+    const targetPlan = subscriptionPlans.find(p => p.id === params.planId) || subscriptionPlans[1];
+    const now = new Date();
+    const todayStr = now.toISOString().split('T')[0];
+    const ref = `SUB-PAY-${Math.floor(100000 + Math.random() * 900000)}`;
+    const finalPrice = params.cycle === 'yearly' ? targetPlan.priceYearly : targetPlan.priceMonthly;
+
+    if (params.simulateOutcome === 'success') {
+      const renewalDays = params.cycle === 'yearly' ? 365 : 30;
+      const paidThrough = new Date(now.getTime() + renewalDays * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+
+      const updatedSub: OwnerSubscriptionDetails = {
+        ...ownerSubscription,
+        planId: targetPlan.id,
+        planName: targetPlan.name,
+        state: 'active',
+        billingCycle: params.cycle,
+        amount: finalPrice,
+        startDate: todayStr,
+        expiryDate: paidThrough,
+        paidThroughDate: paidThrough,
+        isTrial: false,
+        hasPaidSubscription: true,
+        trialDaysRemaining: 0,
+      };
+
+      setOwnerSubscription(updatedSub);
+      localStorage.setItem('billing_mock_sub_state', 'active');
+      localStorage.setItem('billing_mock_sub_details', JSON.stringify(updatedSub));
+
+      const newPayment: AdminSubscriptionPayment = {
+        id: `pay-${Date.now()}`,
+        reference: ref,
+        tenantId: currentTenant.id,
+        tenantName: currentTenant.name,
+        planId: targetPlan.id,
+        planName: targetPlan.name,
+        amount: finalPrice,
+        date: todayStr,
+        method: params.paymentMethod || 'upi',
+        status: 'succeeded',
+        billingCycle: params.cycle,
+      };
+
+      setAdminSubscriptionPayments(prev => [newPayment, ...prev]);
+
+      setTenants(prev => prev.map(t => t.id === currentTenant.id ? {
+        ...t,
+        status: 'active',
+        plan: (targetPlan.id.replace('plan-', '') as any) || 'growth',
+        paymentStatus: 'paid',
+        renewalDate: paidThrough,
+        trialDaysRemaining: 0,
+      } : t));
+
+      showToast(`Subscription activated: ${targetPlan.name} plan is now active!`, 'success');
+      return { success: true, reference: ref, message: 'Subscription successfully activated.' };
+    } else if (params.simulateOutcome === 'failure') {
+      const failedPayment: AdminSubscriptionPayment = {
+        id: `pay-${Date.now()}`,
+        reference: ref,
+        tenantId: currentTenant.id,
+        tenantName: currentTenant.name,
+        planId: targetPlan.id,
+        planName: targetPlan.name,
+        amount: finalPrice,
+        date: todayStr,
+        method: params.paymentMethod || 'card',
+        status: 'failed',
+        billingCycle: params.cycle,
+        failureReason: 'Sandbox payment declined by issuer: insufficient authorization',
+      };
+
+      setAdminSubscriptionPayments(prev => [failedPayment, ...prev]);
+      showToast('Payment declined: Simulated payment failure. Subscription was not activated.', 'error');
+      return {
+        success: false,
+        reference: ref,
+        message: 'Transaction declined in payment simulator. Subscription was not activated.',
+      };
+    } else {
+      showToast('Payment cancelled by user. Subscription remains unactivated.', 'info');
+      return {
+        success: false,
+        reference: ref,
+        message: 'Payment was cancelled. Subscription remains unactivated.',
+      };
+    }
+  }, [subscriptionPlans, ownerSubscription, currentTenant, showToast]);
+
+  const setRole = useCallback((newRole: UserRole) => {
+    setCurrentRoleState(newRole);
+    localStorage.setItem('billing_active_role', newRole);
+    const roleLabels: Record<UserRole, string> = {
+      platform_admin: 'Platform Admin',
+      business_owner: 'Business Owner',
+    };
+    showToast(`Switched active view to ${roleLabels[newRole]}`, 'info');
+  }, [showToast]);
+
+  const setCurrentTenant = useCallback((t: Tenant) => {
+    setCurrentTenantState(t);
+    setStore(prev => ({
+      ...prev,
+      id: t.id,
+      name: t.name,
+      gstin: t.gstin || prev.gstin,
+    }));
+    showToast(`Switched active tenant to ${t.name}`, 'info');
+  }, [showToast]);
+
+  const updateTenantStatus = useCallback((id: string, status: TenantStatus) => {
+    setTenants(prev => prev.map(t => (t.id === id ? { ...t, status } : t)));
+    showToast(`Tenant status updated to ${status}`);
+  }, [showToast]);
+
+  const addAuditLog = useCallback((entry: Omit<AuditLog, 'id' | 'timestamp'>) => {
+    const newLog: AuditLog = {
+      ...entry,
+      id: `audit-${Date.now()}`,
+      timestamp: new Date().toISOString().replace('T', ' ').slice(0, 19),
+    };
+    setAuditLogs(prev => [newLog, ...prev]);
+  }, []);
+
+  // Platform Admin Handlers
+  const adminLogin = useCallback(async (email: string, password: string): Promise<boolean> => {
+    await new Promise(r => setTimeout(r, 600));
+    if (email && password.length >= 5) {
+      localStorage.setItem('billing_admin_auth', 'true');
+      setIsAdminAuthenticated(true);
+      return true;
+    }
+    return false;
+  }, []);
+
+  const adminLogout = useCallback(() => {
+    localStorage.setItem('billing_admin_auth', 'false');
+    setIsAdminAuthenticated(false);
+  }, []);
+
+  const addSubscriptionPlan = useCallback((newPlanData: Omit<SubscriptionPlan, 'id'>) => {
+    const plan: SubscriptionPlan = {
+      ...newPlanData,
+      id: `plan-${Date.now()}`,
+      status: 'active',
+    };
+    setSubscriptionPlans(prev => [...prev, plan]);
+    showToast(`Plan "${plan.name}" created successfully`);
+  }, [showToast]);
+
+  const updateSubscriptionPlan = useCallback((updated: SubscriptionPlan) => {
+    setSubscriptionPlans(prev => prev.map(p => (p.id === updated.id ? updated : p)));
+    showToast(`Plan "${updated.name}" updated`);
+  }, [showToast]);
+
+  const archiveSubscriptionPlan = useCallback((id: string) => {
+    setSubscriptionPlans(prev =>
+      prev.map(p => (p.id === id ? { ...p, status: 'archived' } : p))
+    );
+    showToast('Subscription plan archived');
+  }, [showToast]);
+
+  const addCoupon = useCallback((couponData: Omit<AdminCoupon, 'id' | 'usedCount'>) => {
+    const newCoupon: AdminCoupon = {
+      ...couponData,
+      id: `cp-${Date.now()}`,
+      usedCount: 0,
+      status: 'active',
+    };
+    setAdminCoupons(prev => [newCoupon, ...prev]);
+    showToast(`Coupon "${newCoupon.code}" created`);
+  }, [showToast]);
+
+  const updateCoupon = useCallback((updated: AdminCoupon) => {
+    setAdminCoupons(prev => prev.map(c => (c.id === updated.id ? updated : c)));
+    showToast(`Coupon "${updated.code}" updated`);
+  }, [showToast]);
+
+  const toggleCouponStatus = useCallback((id: string) => {
+    setAdminCoupons(prev =>
+      prev.map(c => {
+        if (c.id !== id) return c;
+        const next = c.status === 'active' ? 'inactive' : 'active';
+        return { ...c, status: next };
+      })
+    );
+    showToast('Coupon status updated');
+  }, [showToast]);
+
+  const unreadAdminNotificationsCount = adminNotifications.filter(n => !n.read).length;
+
+  const markAdminNotificationRead = useCallback((id: string) => {
+    setAdminNotifications(prev => prev.map(n => (n.id === id ? { ...n, read: true } : n)));
+  }, []);
+
+  const deleteAdminNotification = useCallback((id: string) => {
+    setAdminNotifications(prev => prev.filter(n => n.id !== id));
+    showToast('Notification deleted');
+  }, [showToast]);
+
+  const updateAdminSettings = useCallback((data: Partial<AdminPlatformSettings>) => {
+    setAdminSettings(prev => ({ ...prev, ...data }));
+    showToast('Platform settings saved');
+  }, [showToast]);
+
+  const unreadNotificationsCount = notifications.filter(n => !n.read).length;
 
   const markNotificationAsRead = useCallback((id: string) => {
     setNotifications(prev => prev.map(n => (n.id === id ? { ...n, read: true } : n)));
@@ -478,6 +1041,46 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   return (
     <AppContext.Provider value={{
+      currentRole,
+      setRole,
+      tenants,
+      currentTenant,
+      setCurrentTenant,
+      updateTenantStatus,
+      subscriptionPlans,
+      addSubscriptionPlan,
+      updateSubscriptionPlan,
+      archiveSubscriptionPlan,
+      tenantSubscriptions,
+      auditLogs,
+      addAuditLog,
+
+      // Platform Admin Specific
+      isAdminAuthenticated,
+      adminLogin,
+      adminLogout,
+      adminSubscriptionPayments,
+      adminCoupons,
+      addCoupon,
+      updateCoupon,
+      toggleCouponStatus,
+      adminNotifications,
+      unreadAdminNotificationsCount,
+      markAdminNotificationRead,
+      deleteAdminNotification,
+      adminSettings,
+      updateAdminSettings,
+
+      // Business Owner Subscription Access States
+      ownerSubscription,
+      setOwnerSubscriptionState,
+      setOwnerSubscriptionDetails,
+      setReadOnlyAllowed,
+      renewOwnerSubscription,
+      cancelOwnerSubscription,
+      registerBusiness,
+      processMockPayment,
+
       owner,
       store,
       isAuthenticated,

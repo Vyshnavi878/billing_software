@@ -609,6 +609,9 @@ export const CustomersPage: React.FC = () => {
               <p className="text-xs text-slate-500 mt-1">
                 Are you sure you want to remove <strong>{deleteTarget.name}</strong> from your customer database?
               </p>
+              <div className="mt-3 p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-[11px] text-slate-600 text-left">
+                <strong>Historical Data Protected:</strong> All existing invoices, payments, and GST records associated with {deleteTarget.name} will be safely preserved and remain accessible in your reports.
+              </div>
             </div>
             <div className="grid grid-cols-2 gap-3 pt-2">
               <button

@@ -3,7 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import {
   CheckCircle2, Printer, Download, Share2, Eye, Plus,
   FileText, LayoutDashboard, Copy, Check, ArrowRight,
-  Receipt, ShieldCheck, Sparkles
+  Receipt, ShieldCheck, Sparkles, Mail,
 } from 'lucide-react';
 import { TaxInvoiceData } from '../components/invoice/TaxInvoiceSheet';
 
@@ -49,6 +49,8 @@ export const InvoiceSuccessPage: React.FC = () => {
     setTimeout(() => window.print(), 300);
   };
 
+  const [simulatedFeedback, setSimulatedFeedback] = useState<string | null>(null);
+
   const handleWhatsApp = () => {
     const text = encodeURIComponent(
       `Hello ${customerName},\n\nThank you for shopping with Kumar Enterprises!\n\nYour invoice ${invoiceNo} for ${formatCurr(grandTotal)} is confirmed.\nStatus: ${status.toUpperCase()}\nPayment Mode: ${payMode.toUpperCase()}${balanceDue > 0 ? `\nBalance Due: ${formatCurr(balanceDue)}` : ''}\n\nHave a great day!`
@@ -56,6 +58,13 @@ export const InvoiceSuccessPage: React.FC = () => {
     const phoneClean = customerPhone.replace(/\D/g, '');
     const url = phoneClean ? `https://wa.me/${phoneClean}?text=${text}` : `https://wa.me/?text=${text}`;
     window.open(url, '_blank');
+    setSimulatedFeedback(`WhatsApp share launched for ${customerName}`);
+    setTimeout(() => setSimulatedFeedback(null), 4000);
+  };
+
+  const handleEmail = () => {
+    setSimulatedFeedback(`Simulated: Tax invoice ${invoiceNo} sent to customer email. (Frontend demo only)`);
+    setTimeout(() => setSimulatedFeedback(null), 4000);
   };
 
   const handleViewInvoice = () => {
@@ -168,46 +177,64 @@ export const InvoiceSuccessPage: React.FC = () => {
         </div>
       </div>
 
+      {/* Simulated Action Notification Banner */}
+      {simulatedFeedback && (
+        <div className="mb-4 p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-800 flex items-center gap-2 animate-fade-in">
+          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+          <span>{simulatedFeedback}</span>
+        </div>
+      )}
+
       {/* ── Primary Action Buttons ────────────────────────────────────── */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-6">
+      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 mb-6">
         <button
           onClick={handlePrint}
-          className="flex flex-col items-center justify-center gap-2 p-3.5 rounded-xl bg-white border border-slate-200 hover:border-primary-400 hover:shadow-md transition-all group text-center"
+          className="flex flex-col items-center justify-center gap-1.5 p-3 rounded-xl bg-white border border-slate-200 hover:border-primary-400 hover:shadow-xs transition-all group text-center cursor-pointer"
         >
-          <div className="w-10 h-10 rounded-xl bg-primary-50 text-primary-600 flex items-center justify-center group-hover:bg-primary-600 group-hover:text-white transition-colors">
-            <Printer className="w-5 h-5" />
+          <div className="w-9 h-9 rounded-xl bg-primary-50 text-primary-600 flex items-center justify-center group-hover:bg-primary-600 group-hover:text-white transition-colors">
+            <Printer className="w-4 h-4" />
           </div>
-          <span className="text-xs font-bold text-slate-800">Print Invoice</span>
+          <span className="text-[11px] font-bold text-slate-800">Print</span>
         </button>
 
         <button
           onClick={handleDownloadPdf}
-          className="flex flex-col items-center justify-center gap-2 p-3.5 rounded-xl bg-white border border-slate-200 hover:border-primary-400 hover:shadow-md transition-all group text-center"
+          className="flex flex-col items-center justify-center gap-1.5 p-3 rounded-xl bg-white border border-slate-200 hover:border-indigo-400 hover:shadow-xs transition-all group text-center cursor-pointer"
         >
-          <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center group-hover:bg-indigo-600 group-hover:text-white transition-colors">
-            <Download className="w-5 h-5" />
+          <div className="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center group-hover:bg-indigo-600 group-hover:text-white transition-colors">
+            <Download className="w-4 h-4" />
           </div>
-          <span className="text-xs font-bold text-slate-800">Download PDF</span>
+          <span className="text-[11px] font-bold text-slate-800">PDF</span>
         </button>
 
         <button
           onClick={handleWhatsApp}
-          className="flex flex-col items-center justify-center gap-2 p-3.5 rounded-xl bg-white border border-slate-200 hover:border-emerald-400 hover:shadow-md transition-all group text-center"
+          className="flex flex-col items-center justify-center gap-1.5 p-3 rounded-xl bg-white border border-slate-200 hover:border-emerald-400 hover:shadow-xs transition-all group text-center cursor-pointer"
         >
-          <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center group-hover:bg-emerald-600 group-hover:text-white transition-colors">
-            <Share2 className="w-5 h-5" />
+          <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center group-hover:bg-emerald-600 group-hover:text-white transition-colors">
+            <Share2 className="w-4 h-4" />
           </div>
-          <span className="text-xs font-bold text-slate-800">Send WhatsApp</span>
+          <span className="text-[11px] font-bold text-slate-800">WhatsApp</span>
+        </button>
+
+        <button
+          onClick={handleEmail}
+          className="flex flex-col items-center justify-center gap-1.5 p-3 rounded-xl bg-white border border-slate-200 hover:border-blue-400 hover:shadow-xs transition-all group text-center cursor-pointer"
+        >
+          <div className="w-9 h-9 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center group-hover:bg-blue-600 group-hover:text-white transition-colors">
+            <Mail className="w-4 h-4" />
+          </div>
+          <span className="text-[11px] font-bold text-slate-800">Email</span>
         </button>
 
         <button
           onClick={handleViewInvoice}
-          className="flex flex-col items-center justify-center gap-2 p-3.5 rounded-xl bg-white border border-slate-200 hover:border-primary-400 hover:shadow-md transition-all group text-center"
+          className="flex flex-col items-center justify-center gap-1.5 p-3 rounded-xl bg-white border border-slate-200 hover:border-slate-400 hover:shadow-xs transition-all group text-center cursor-pointer"
         >
-          <div className="w-10 h-10 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center group-hover:bg-slate-900 group-hover:text-white transition-colors">
-            <Eye className="w-5 h-5" />
+          <div className="w-9 h-9 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center group-hover:bg-slate-900 group-hover:text-white transition-colors">
+            <Eye className="w-4 h-4" />
           </div>
-          <span className="text-xs font-bold text-slate-800">View Invoice</span>
+          <span className="text-[11px] font-bold text-slate-800">View</span>
         </button>
       </div>
 

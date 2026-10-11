@@ -395,3 +395,5 @@ export const mockMonthData: RevenueData[] = [
   { day: '15 Sep', revenue: 49600, expenses: 7200 },
   { day: '16 Sep', revenue: 87450, expenses: 14500 },
 ];
+
+export * from './multiTenantData';

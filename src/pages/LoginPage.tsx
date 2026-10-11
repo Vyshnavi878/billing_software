@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, Link } from 'react-router-dom';
 import {
   Eye, EyeOff, Mail, Lock, Zap, ArrowRight, AlertCircle,
   TrendingUp, Shield, BarChart3, CheckCircle2,
+  ShieldCheck, Store, User, Sparkles,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 
@@ -21,8 +22,20 @@ const LoginPage: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [errors, setErrors] = useState<{ email?: string; password?: string; general?: string }>({});
 
-  const { login } = useApp();
+  const { login, adminLogin, setRole } = useApp();
   const navigate = useNavigate();
+
+  const handleSelectDemo = (role: 'owner' | 'admin') => {
+    if (role === 'owner') {
+      setEmail('rajesh@billflow.in');
+      setPassword('demo1234');
+      setErrors({});
+    } else if (role === 'admin') {
+      setEmail('admin@billflow.in');
+      setPassword('admin123');
+      setErrors({});
+    }
+  };
 
   const validate = () => {
     const newErrors: typeof errors = {};
@@ -33,8 +46,8 @@ const LoginPage: React.FC = () => {
     }
     if (!password) {
       newErrors.password = 'Password is required';
-    } else if (password.length < 6) {
-      newErrors.password = 'Password must be at least 6 characters';
+    } else if (password.length < 5) {
+      newErrors.password = 'Password must be at least 5 characters';
     }
     return newErrors;
   };
@@ -49,6 +62,16 @@ const LoginPage: React.FC = () => {
     setErrors({});
     setLoading(true);
     try {
+      // Direct Admin Detection: if user enters admin credentials on login page, authenticate to Admin Portal
+      if (email.trim().toLowerCase() === 'admin@billflow.in' || email.trim().toLowerCase().startsWith('admin@')) {
+        const adminSuccess = await adminLogin(email, password);
+        if (adminSuccess) {
+          setRole('platform_admin');
+          navigate('/admin/dashboard');
+          return;
+        }
+      }
+
       const success = await login(email, password);
       if (success) {
         navigate('/');
@@ -196,8 +219,8 @@ const LoginPage: React.FC = () => {
                 </label>
                 <button
                   type="button"
-                  className="text-xs font-medium text-primary-600 hover:text-primary-700 transition-colors"
-                  tabIndex={-1}
+                  onClick={() => navigate('/forgot-password')}
+                  className="text-xs font-semibold text-primary-600 hover:text-primary-700 transition-colors cursor-pointer"
                 >
                   Forgot password?
                 </button>
@@ -276,16 +299,72 @@ const LoginPage: React.FC = () => {
             </button>
           </form>
 
-          {/* Demo credentials hint */}
-          <div className="mt-6 p-4 bg-primary-50 border border-primary-100 rounded-xl">
-            <p className="text-xs font-semibold text-primary-700 mb-1">Demo Credentials</p>
-            <p className="text-xs text-primary-600">Email: <span className="font-mono">rajesh@billflow.in</span></p>
-            <p className="text-xs text-primary-600">Password: <span className="font-mono">any 6+ chars</span></p>
+          {/* Quick Demo Logins: Store Owner & Platform Admin */}
+          <div className="mt-6 p-4 bg-slate-50 border border-slate-200/90 rounded-2xl space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
+                <Sparkles className="w-3.5 h-3.5 text-primary-600" />
+                Demo Credentials
+              </span>
+              <span className="text-[10px] text-slate-400 font-medium">Click role to autofill</span>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => handleSelectDemo('owner')}
+                className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                  email === 'rajesh@billflow.in'
+                    ? 'bg-primary-50 border-primary-300 ring-2 ring-primary-100 shadow-2xs'
+                    : 'bg-white border-slate-200 hover:border-slate-300'
+                }`}
+              >
+                <div className="flex items-center gap-1.5 text-primary-700 font-bold text-xs truncate">
+                  <Store className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">Store Owner</span>
+                </div>
+                <p className="text-[10px] text-slate-500 mt-1 truncate font-mono">rajesh@billflow.in</p>
+                <span className="text-[9px] text-primary-600 font-semibold block mt-0.5">Business Owner Portal</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleSelectDemo('admin')}
+                className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                  email === 'admin@billflow.in'
+                    ? 'bg-purple-50 border-purple-300 ring-2 ring-purple-100 shadow-2xs'
+                    : 'bg-white border-slate-200 hover:border-slate-300'
+                }`}
+              >
+                <div className="flex items-center gap-1.5 text-purple-700 font-bold text-xs truncate">
+                  <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">Platform Admin</span>
+                </div>
+                <p className="text-[10px] text-slate-500 mt-1 truncate font-mono">admin@billflow.in</p>
+                <span className="text-[9px] text-purple-600 font-semibold block mt-0.5">Super Admin Portal</span>
+              </button>
+            </div>
           </div>
 
-          <p className="mt-6 text-center text-xs text-slate-400">
+          {/* Create Account link */}
+          <div className="mt-5 text-center">
+            <p className="text-xs text-slate-600">
+              Don't have a business account?{' '}
+              <button
+                type="button"
+                onClick={() => navigate('/register')}
+                className="text-primary-600 font-bold hover:underline cursor-pointer"
+              >
+                Start 14-day free trial
+              </button>
+            </p>
+          </div>
+
+          <p className="mt-4 text-center text-xs text-slate-400">
             Need help?{' '}
-            <button className="text-primary-600 font-semibold hover:underline">Contact Support</button>
+            <Link to="/support" className="text-primary-600 font-semibold hover:underline cursor-pointer">
+              Contact Support
+            </Link>
           </p>
         </div>
       </div>

@@ -53,7 +53,7 @@ export const CreateInvoicePage: React.FC = () => {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const customerIdParam = searchParams.get('customerId');
-  const { addInvoice, customers } = useApp();
+  const { addInvoice, addCustomer, customers } = useApp();
 
   // Invoice meta
   const [invoiceNo] = useState(`INV-2026-${String(Math.floor(1000 + Math.random() * 9000))}`);
@@ -62,7 +62,11 @@ export const CreateInvoicePage: React.FC = () => {
   const [placeOfSupply, setPlaceOfSupply] = useState('Karnataka (29)');
   const [notes, setNotes] = useState('Thank you for your business! Goods once sold are not returnable.');
 
-  // Customer
+  // Customer Mode: 'existing' | 'walkin' | 'new'
+  const [customerMode, setCustomerMode] = useState<'existing' | 'walkin' | 'new'>(() => {
+    return customerIdParam ? 'existing' : 'existing';
+  });
+
   const [customer, setCustomer] = useState<Customer | null>(() => {
     if (customerIdParam) {
       const custList = customers && customers.length > 0 ? customers : mockCustomers;
@@ -72,13 +76,18 @@ export const CreateInvoicePage: React.FC = () => {
   });
   const [custSearch, setCustSearch] = useState('');
   const [showCustDropdown, setShowCustDropdown] = useState(false);
-  const [addingCust, setAddingCust] = useState(false);
+
+  // Walk-in options
+  const [walkInPhone, setWalkInPhone] = useState('');
+  const [walkInEmail, setWalkInEmail] = useState('');
 
   // New customer quick-form
   const [newCustName, setNewCustName] = useState('');
   const [newCustPhone, setNewCustPhone] = useState('');
+  const [newCustEmail, setNewCustEmail] = useState('');
   const [newCustGstin, setNewCustGstin] = useState('');
   const [newCustAddress, setNewCustAddress] = useState('');
+  const [saveAsRegularCust, setSaveAsRegularCust] = useState(true);
 
   // Line items
   const [items, setItems] = useState<LineItem[]>([
@@ -182,14 +191,16 @@ export const CreateInvoicePage: React.FC = () => {
   // ── Validation ──────────────────────────────────────────────────────────
   const validate = () => {
     const e: Record<string, string> = {};
-    if (!customer && !addingCust) {
-      e.customer = 'Select or add a customer';
+    if (customerMode === 'existing' && !customer) {
+      e.customer = 'Select an existing customer or switch to Walk-in Customer';
     }
-    if (addingCust && !newCustName.trim()) {
-      e.custName = 'Customer name is required';
-    }
-    if (addingCust && !newCustPhone.trim()) {
-      e.custPhone = 'Phone number is required';
+    if (customerMode === 'new') {
+      if (!newCustName.trim()) {
+        e.custName = 'Customer name is required';
+      }
+      if (!newCustPhone.trim()) {
+        e.custPhone = 'Phone number is required';
+      }
     }
     if (items.length === 0) {
       e.items = 'Add at least one product or item';
@@ -206,11 +217,22 @@ export const CreateInvoicePage: React.FC = () => {
   };
 
   const getEffectiveCustomer = () => {
-    if (customer) {
+    if (customerMode === 'walkin') {
+      return {
+        id: `walkin-${Date.now()}`,
+        name: 'Walk-in Customer',
+        phone: walkInPhone.trim() || 'N/A',
+        email: walkInEmail.trim() || undefined,
+        gstin: undefined,
+        address: 'Over-the-counter Cash Sale',
+      };
+    }
+    if (customerMode === 'existing' && customer) {
       return {
         id: customer.id,
         name: customer.name,
         phone: customer.phone,
+        email: customer.email,
         gstin: customer.gstin,
         address: `${customer.address}, ${customer.city}`,
       };
@@ -219,19 +241,22 @@ export const CreateInvoicePage: React.FC = () => {
       id: `cust-${Date.now()}`,
       name: newCustName.trim() || 'Walk-in Customer',
       phone: newCustPhone.trim() || '+91 98765 43210',
+      email: newCustEmail.trim() || undefined,
       gstin: newCustGstin.trim() || undefined,
-      address: newCustAddress.trim() || 'Bengaluru, Karnataka',
+      address: newCustAddress.trim() || 'Local Customer, Bengaluru',
     };
   };
+
+  const effCust = getEffectiveCustomer();
 
   const currentPreviewData: TaxInvoiceData = {
     invoiceNumber: invoiceNo,
     invoiceDate,
     dueDate,
-    customerName: addingCust ? (newCustName || 'New Customer') : (customer?.name || 'Customer'),
-    customerPhone: addingCust ? newCustPhone : customer?.phone,
-    customerGstin: addingCust ? newCustGstin : customer?.gstin,
-    customerAddress: addingCust ? newCustAddress : (customer ? `${customer.address}, ${customer.city}` : undefined),
+    customerName: effCust.name,
+    customerPhone: effCust.phone,
+    customerGstin: effCust.gstin,
+    customerAddress: effCust.address,
     placeOfSupply,
     items: items.map(i => ({
       productName: i.name || 'Unnamed Item',
@@ -263,12 +288,28 @@ export const CreateInvoicePage: React.FC = () => {
     setGenerating(true);
 
     const effCust = getEffectiveCustomer();
+
+    // If new customer and user opted to save to customer directory
+    if (customerMode === 'new' && saveAsRegularCust && newCustName.trim()) {
+      addCustomer({
+        name: newCustName.trim(),
+        phone: newCustPhone.trim() || '+91 98765 43210',
+        email: newCustEmail.trim() || `${newCustName.toLowerCase().replace(/\s+/g, '')}@example.com`,
+        address: newCustAddress.trim() || 'Local Customer',
+        city: 'Bengaluru',
+        gstin: newCustGstin.trim() || undefined,
+        status: 'active',
+      });
+    }
+
     const newInvoice: Invoice = {
       id: `inv-${Date.now()}`,
+      businessId: 'biz-1',
       invoiceNumber: invoiceNo,
       customerId: effCust.id,
       customerName: effCust.name,
       customerPhone: effCust.phone,
+      customerEmail: effCust.email,
       customerGstin: effCust.gstin,
       customerAddress: effCust.address,
       date: invoiceDate,
@@ -457,7 +498,56 @@ export const CreateInvoicePage: React.FC = () => {
             icon={<User className="w-4 h-4 text-primary-600" />}
             error={errors.customer}
           >
-            {!addingCust ? (
+            {/* Customer Type Selector */}
+            <div className="flex items-center gap-1.5 p-1 bg-slate-100 rounded-xl mb-4">
+              <button
+                type="button"
+                onClick={() => {
+                  setCustomerMode('existing');
+                  setErrors(prev => ({ ...prev, customer: '', custName: '', custPhone: '' }));
+                }}
+                className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                  customerMode === 'existing'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Existing Customer
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setCustomerMode('walkin');
+                  setErrors(prev => ({ ...prev, customer: '', custName: '', custPhone: '' }));
+                }}
+                className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                  customerMode === 'walkin'
+                    ? 'bg-white text-emerald-800 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Walk-in Customer
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setCustomerMode('new');
+                  setErrors(prev => ({ ...prev, customer: '', custName: '', custPhone: '' }));
+                }}
+                className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                  customerMode === 'new'
+                    ? 'bg-white text-primary-700 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                + Add Customer
+              </button>
+            </div>
+
+            {/* Mode 1: Existing Customer */}
+            {customerMode === 'existing' && (
               <div className="space-y-3">
                 {/* Selected Customer Card */}
                 {customer && (
@@ -480,8 +570,9 @@ export const CreateInvoicePage: React.FC = () => {
                       </div>
                     </div>
                     <button
+                      type="button"
                       onClick={() => setCustomer(null)}
-                      className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors flex-shrink-0"
+                      className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors flex-shrink-0 cursor-pointer"
                       title="Change customer"
                     >
                       <X className="w-4 h-4" />
@@ -489,14 +580,14 @@ export const CreateInvoicePage: React.FC = () => {
                   </div>
                 )}
 
-                {/* Customer Search & Quick Add */}
+                {/* Customer Search */}
                 {!customer && (
                   <div className="space-y-3">
                     <div className="relative" ref={custRef}>
                       <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
                       <input
                         type="text"
-                        placeholder="Search existing customer by name or phone..."
+                        placeholder="Search existing customer directory by name or phone..."
                         value={custSearch}
                         onChange={e => { setCustSearch(e.target.value); setShowCustDropdown(true); }}
                         onFocus={() => setShowCustDropdown(true)}
@@ -514,7 +605,7 @@ export const CreateInvoicePage: React.FC = () => {
                                 setShowCustDropdown(false);
                                 setErrors(prev => ({ ...prev, customer: '' }));
                               }}
-                              className="flex items-center gap-3 w-full px-4 py-3 hover:bg-primary-50/60 text-left transition-colors"
+                              className="flex items-center gap-3 w-full px-4 py-3 hover:bg-primary-50/60 text-left transition-colors cursor-pointer"
                             >
                               <div className="w-8 h-8 rounded-full bg-primary-100 text-primary-700 flex items-center justify-center text-xs font-bold flex-shrink-0">
                                 {c.name.charAt(0)}
@@ -527,42 +618,71 @@ export const CreateInvoicePage: React.FC = () => {
                             </button>
                           )) : (
                             <div className="px-4 py-3 text-sm text-slate-400 text-center">
-                              No existing customer matches &quot;{custSearch}&quot;
+                              No customer directory record matches &quot;{custSearch}&quot;
                             </div>
                           )}
                         </div>
                       )}
                     </div>
-
-                    <div className="flex items-center gap-3">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setAddingCust(true);
-                          setErrors(prev => ({ ...prev, customer: '' }));
-                        }}
-                        className="btn-secondary w-full border-dashed text-primary-700 border-primary-200 hover:border-primary-400 hover:bg-primary-50/50 justify-center text-xs font-semibold py-2.5"
-                      >
-                        <Plus className="w-4 h-4" />
-                        Add New Customer
-                      </button>
-                    </div>
                   </div>
                 )}
               </div>
-            ) : (
-              /* Quick Add Customer Form */
+            )}
+
+            {/* Mode 2: Walk-in Customer */}
+            {customerMode === 'walkin' && (
+              <div className="p-4 bg-emerald-50/70 border border-emerald-200 rounded-xl space-y-3">
+                <div className="flex items-start gap-3">
+                  <div className="w-9 h-9 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center font-bold text-sm shrink-0">
+                    <User className="w-4 h-4" />
+                  </div>
+                  <div className="flex-1">
+                    <div className="flex items-center gap-2">
+                      <span className="font-bold text-slate-900 text-sm">Walk-in Customer (Over-the-Counter Sale)</span>
+                      <span className="text-[10px] bg-emerald-100 text-emerald-800 font-bold px-2 py-0.5 rounded-full">Direct Sale</span>
+                    </div>
+                    <p className="text-xs text-slate-600 mt-0.5">
+                      Generate cash/UPI invoice immediately without registering a customer account or saving directory records.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-emerald-100">
+                  <div>
+                    <label className="text-[11px] font-semibold text-slate-600 mb-1 block">
+                      Phone Number <span className="text-slate-400 font-normal">(Optional for WhatsApp receipt)</span>
+                    </label>
+                    <input
+                      type="tel"
+                      placeholder="e.g. +91 98765 43210"
+                      value={walkInPhone}
+                      onChange={e => setWalkInPhone(e.target.value)}
+                      className="input-base text-xs bg-white"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="text-[11px] font-semibold text-slate-600 mb-1 block">
+                      Email Address <span className="text-slate-400 font-normal">(Optional for e-invoice copy)</span>
+                    </label>
+                    <input
+                      type="email"
+                      placeholder="e.g. buyer@gmail.com"
+                      value={walkInEmail}
+                      onChange={e => setWalkInEmail(e.target.value)}
+                      className="input-base text-xs bg-white"
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Mode 3: Add New Customer */}
+            {customerMode === 'new' && (
               <div className="space-y-4 bg-slate-50/70 p-4 rounded-xl border border-slate-200">
                 <div className="flex items-center justify-between">
-                  <p className="text-xs font-bold text-slate-700 uppercase tracking-wider">New Customer Details</p>
-                  <button
-                    type="button"
-                    onClick={() => setAddingCust(false)}
-                    className="text-xs text-primary-600 hover:text-primary-700 font-semibold flex items-center gap-1"
-                  >
-                    <Search className="w-3.5 h-3.5" />
-                    Search Existing
-                  </button>
+                  <p className="text-xs font-bold text-slate-700 uppercase tracking-wider">New Buyer Details</p>
+                  <span className="text-[11px] text-slate-400">Recorded with this invoice</span>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -597,6 +717,17 @@ export const CreateInvoicePage: React.FC = () => {
                   </div>
 
                   <div>
+                    <label className="label-text">Email Address <span className="text-slate-400 font-normal">(Optional)</span></label>
+                    <input
+                      type="email"
+                      placeholder="customer@domain.com"
+                      value={newCustEmail}
+                      onChange={e => setNewCustEmail(e.target.value)}
+                      className="input-base text-sm"
+                    />
+                  </div>
+
+                  <div>
                     <label className="label-text">GSTIN <span className="text-slate-400 font-normal">(Optional)</span></label>
                     <input
                       type="text"
@@ -607,8 +738,8 @@ export const CreateInvoicePage: React.FC = () => {
                     />
                   </div>
 
-                  <div>
-                    <label className="label-text">Address / City</label>
+                  <div className="sm:col-span-2">
+                    <label className="label-text">Billing Address / City</label>
                     <input
                       type="text"
                       placeholder="Indiranagar, Bengaluru"
@@ -617,6 +748,18 @@ export const CreateInvoicePage: React.FC = () => {
                       className="input-base text-sm"
                     />
                   </div>
+                </div>
+
+                <div className="pt-2 border-t border-slate-200">
+                  <label className="flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={saveAsRegularCust}
+                      onChange={e => setSaveAsRegularCust(e.target.checked)}
+                      className="rounded border-slate-300 text-primary-600 focus:ring-primary-500"
+                    />
+                    <span>Save as regular customer in business directory for future billing</span>
+                  </label>
                 </div>
               </div>
             )}

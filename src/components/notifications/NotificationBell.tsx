@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
+import { useLocation } from 'react-router-dom';
 import { Bell } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import NotificationBadge from './NotificationBadge';
@@ -7,7 +8,11 @@ import NotificationDropdown from './NotificationDropdown';
 export const NotificationBell: React.FC = () => {
   const [open, setOpen] = useState(false);
   const bellRef = useRef<HTMLDivElement>(null);
-  const { unreadNotificationsCount } = useApp();
+  const location = useLocation();
+  const { unreadNotificationsCount, unreadAdminNotificationsCount } = useApp();
+
+  const isAdmin = location.pathname.startsWith('/admin');
+  const count = isAdmin ? unreadAdminNotificationsCount : unreadNotificationsCount;
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
@@ -43,7 +48,7 @@ export const NotificationBell: React.FC = () => {
         aria-expanded={open}
       >
         <Bell className="w-5 h-5 transition-transform group-hover:scale-105" />
-        <NotificationBadge count={unreadNotificationsCount} />
+        <NotificationBadge count={count} />
       </button>
 
       {open && <NotificationDropdown onClose={() => setOpen(false)} />}

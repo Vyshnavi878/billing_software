@@ -79,6 +79,10 @@ export const InvoiceDetailPage: React.FC = () => {
     window.open(url, '_blank');
   };
 
+  const handleEmailShare = () => {
+    showToast(`Simulated: Tax invoice ${invoice.invoiceNumber} sent to customer email (Frontend demo only)`);
+  };
+
   const handleCopyLink = () => {
     navigator.clipboard.writeText(window.location.href);
     setCopied(true);
@@ -190,14 +194,21 @@ export const InvoiceDetailPage: React.FC = () => {
           </button>
           <button
             onClick={handleWhatsAppShare}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs transition-colors shadow-xs"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs transition-colors shadow-xs cursor-pointer"
           >
             <Share2 className="w-3.5 h-3.5" />
             WhatsApp
           </button>
           <button
+            onClick={handleEmailShare}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs transition-colors shadow-xs cursor-pointer"
+          >
+            <Mail className="w-3.5 h-3.5" />
+            Email
+          </button>
+          <button
             onClick={handleCopyLink}
-            className="btn-secondary text-xs py-2 px-3"
+            className="btn-secondary text-xs py-2 px-3 cursor-pointer"
             title="Copy link"
           >
             {copied ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <ExternalLink className="w-3.5 h-3.5" />}

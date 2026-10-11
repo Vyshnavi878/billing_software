@@ -1,11 +1,21 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { ChevronDown, Building2, Phone, Mail, MapPin, ShieldCheck } from 'lucide-react';
+import { useLocation } from 'react-router-dom';
+import {
+  ChevronDown, Building2, Phone, Mail, MapPin, ShieldCheck,
+  User, Store,
+} from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import type { UserRole } from '../../types';
 
 export const ProfilePopover: React.FC = () => {
   const { owner, store } = useApp();
   const [open, setOpen] = useState(false);
   const popoverRef = useRef<HTMLDivElement>(null);
+  const location = useLocation();
+
+  const activeRole: UserRole = location.pathname.startsWith('/admin')
+    ? 'platform_admin'
+    : 'business_owner';
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
@@ -13,35 +23,52 @@ export const ProfilePopover: React.FC = () => {
         setOpen(false);
       }
     };
-    if (open) {
-      document.addEventListener('mousedown', handleClickOutside);
-    }
-    return () => {
-      document.removeEventListener('mousedown', handleClickOutside);
-    };
+    if (open) document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
   }, [open]);
 
-  // Extract owner initials (e.g., "Rajesh Kumar" -> "RK")
-  const initials = owner.name
-    .split(' ')
-    .map(n => n[0])
-    .join('')
-    .substring(0, 2)
-    .toUpperCase();
+  const getUserDetails = () => {
+    if (activeRole === 'platform_admin') {
+      return {
+        name: 'Super Admin',
+        email: 'superadmin@billflow.in',
+        role: 'Platform Administrator',
+        initials: 'SA',
+        bg: 'from-purple-600 to-indigo-700',
+        badge: 'bg-purple-50 text-purple-700',
+        icon: ShieldCheck,
+      };
+    }
+    return {
+      name: owner.name,
+      email: owner.email,
+      phone: owner.phone,
+      role: owner.role || 'Store Owner',
+      initials: owner.name.split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase(),
+      bg: 'from-primary-500 to-indigo-600',
+      badge: 'bg-primary-50 text-primary-700',
+      icon: Store,
+    };
+  };
+
+  const user = getUserDetails();
+  const RoleIcon = user.icon;
 
   return (
-    <div className="relative flex-shrink-0" ref={popoverRef}>
+    <div className="relative shrink-0" ref={popoverRef}>
       {/* Profile Trigger Button */}
       <button
         type="button"
         onClick={() => setOpen(prev => !prev)}
-        className="flex items-center gap-2 p-1.5 rounded-xl hover:bg-slate-100 active:bg-slate-200/70 transition-all duration-200 group cursor-pointer"
+        className="flex items-center gap-1.5 p-1 sm:p-1.5 rounded-xl hover:bg-slate-100 active:bg-slate-200/70 transition-all duration-200 group cursor-pointer"
         aria-label="Account information"
         aria-expanded={open}
       >
-        <div className="relative flex-shrink-0">
-          <div className="w-8 h-8 rounded-full bg-gradient-to-br from-primary-500 to-indigo-600 flex items-center justify-center text-white font-bold text-xs shadow-sm ring-2 ring-primary-100 group-hover:ring-primary-300 transition-all">
-            {initials}
+        <div className="relative shrink-0">
+          <div
+            className={`w-8 h-8 rounded-full bg-gradient-to-br ${user.bg} flex items-center justify-center text-white font-bold text-xs shadow-xs ring-2 ring-slate-100 group-hover:ring-slate-200 transition-all`}
+          >
+            {user.initials}
           </div>
           <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 bg-emerald-500 rounded-full border-2 border-white" />
         </div>
@@ -52,66 +79,72 @@ export const ProfilePopover: React.FC = () => {
         />
       </button>
 
-      {/* Minimal Account / Business Popover */}
+      {/* Popover Card - Minimal account & business info only */}
       {open && (
         <div
           className="absolute right-0 top-full mt-2 w-72 sm:w-80 bg-white rounded-2xl shadow-2xl border border-slate-100 p-4 z-50 animate-scale-in"
           role="dialog"
-          aria-label="Store Owner Details"
+          aria-label="User profile information"
         >
-          {/* Owner info */}
-          <div className="flex items-center gap-3 pb-3.5 border-b border-slate-100">
-            <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-primary-500 to-indigo-600 flex items-center justify-center text-white font-bold text-sm shadow-md flex-shrink-0">
-              {initials}
+          {/* User Info Header */}
+          <div className="flex items-center gap-3 pb-3 border-b border-slate-100">
+            <div
+              className={`w-11 h-11 rounded-xl bg-gradient-to-br ${user.bg} flex items-center justify-center text-white font-bold text-sm shadow-md shrink-0`}
+            >
+              {user.initials}
             </div>
             <div className="min-w-0 flex-1">
               <h4 className="text-sm font-bold text-slate-900 truncate leading-snug">
-                {owner.name}
+                {user.name}
               </h4>
-              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary-700 bg-primary-50 px-2 py-0.5 rounded-md mt-0.5">
-                <ShieldCheck className="w-3 h-3 text-primary-500" />
-                {owner.role || 'Store Owner'}
+              <span
+                className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-md mt-0.5 ${user.badge}`}
+              >
+                <RoleIcon className="w-3 h-3" />
+                {user.role}
               </span>
             </div>
           </div>
 
-          {/* Company / Business info */}
-          <div className="pt-3 pb-2 space-y-2.5">
-            <div className="p-3 bg-slate-50 rounded-xl border border-slate-100">
-              <div className="flex items-start gap-2.5">
-                <Building2 className="w-4 h-4 text-primary-600 flex-shrink-0 mt-0.5" />
-                <div className="min-w-0 flex-1">
-                  <p className="text-xs font-bold text-slate-900 truncate">{store.name}</p>
-                  {store.tagline && (
-                    <p className="text-[11px] text-slate-500 truncate mt-0.5">{store.tagline}</p>
-                  )}
-                  {store.gstin && (
-                    <p className="text-[10px] font-mono font-medium text-slate-600 mt-1">
-                      GSTIN: <span className="text-slate-800">{store.gstin}</span>
-                    </p>
-                  )}
-                  {store.city && store.state && (
-                    <div className="flex items-center gap-1 text-[11px] text-slate-500 mt-1">
-                      <MapPin className="w-3 h-3 text-slate-400 flex-shrink-0" />
-                      <span className="truncate">{store.city}, {store.state}</span>
-                    </div>
-                  )}
+          {/* Context details */}
+          <div className="pt-3 space-y-2.5">
+            {activeRole === 'business_owner' && (
+              <div className="p-3 bg-slate-50 rounded-xl border border-slate-100">
+                <div className="flex items-start gap-2.5">
+                  <Building2 className="w-4 h-4 text-primary-600 shrink-0 mt-0.5" />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs font-bold text-slate-900 truncate">{store.name}</p>
+                    {store.tagline && (
+                      <p className="text-[11px] text-slate-500 truncate mt-0.5">{store.tagline}</p>
+                    )}
+                    {store.gstin && (
+                      <p className="text-[10px] font-mono font-medium text-slate-600 mt-1">
+                        GSTIN: <span className="text-slate-800">{store.gstin}</span>
+                      </p>
+                    )}
+                    {store.city && store.state && (
+                      <div className="flex items-center gap-1 text-[11px] text-slate-500 mt-1">
+                        <MapPin className="w-3 h-3 text-slate-400 shrink-0" />
+                        <span className="truncate">{store.city}, {store.state}</span>
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
-            </div>
+            )}
 
-            {/* Direct Contact */}
-            <div className="px-1 space-y-1.5">
-              {owner.email && (
+            {/* Direct Contact info */}
+            <div className="px-1 space-y-1.5 pt-1">
+              {user.email && (
                 <div className="flex items-center gap-2 text-xs text-slate-600">
-                  <Mail className="w-3.5 h-3.5 text-slate-400 flex-shrink-0" />
-                  <span className="truncate">{owner.email}</span>
+                  <Mail className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                  <span className="truncate">{user.email}</span>
                 </div>
               )}
-              {owner.phone && (
+              {'phone' in user && user.phone && (
                 <div className="flex items-center gap-2 text-xs text-slate-600">
-                  <Phone className="w-3.5 h-3.5 text-slate-400 flex-shrink-0" />
-                  <span className="font-mono">{owner.phone}</span>
+                  <Phone className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                  <span className="font-mono">{user.phone}</span>
                 </div>
               )}
             </div>

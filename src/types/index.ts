@@ -20,10 +20,13 @@ export interface Store {
   phone: string;
   email: string;
   logo?: string;
+  pincode?: string;
 }
 
 export interface Customer {
   id: string;
+  businessId?: string;
+  tenantId?: string;
   name: string;
   email: string;
   phone: string;
@@ -42,6 +45,8 @@ export interface Customer {
 
 export interface Product {
   id: string;
+  businessId?: string;
+  tenantId?: string;
   name: string;
   sku: string;
   category: string;
@@ -121,6 +126,8 @@ export interface InvoicePaymentRecord {
 
 export interface Invoice {
   id: string;
+  businessId?: string;
+  tenantId?: string;
   invoiceNumber: string;
   customerId: string;
   customerName: string;
@@ -148,6 +155,8 @@ export interface Invoice {
 
 export interface Payment {
   id: string;
+  businessId?: string;
+  tenantId?: string;
   invoiceId: string;
   invoiceNumber: string;
   customerName: string;
@@ -162,6 +171,8 @@ export interface Payment {
 
 export interface Expense {
   id: string;
+  businessId?: string;
+  tenantId?: string;
   title: string;
   category: string;
   amount: number;
@@ -273,5 +284,176 @@ export interface GSTRateBreakdown {
   sgst: number;
   igst: number;
   totalTax: number;
+}
+
+// ─── Multi-tenant SaaS Types ──────────────────────────────────────────────────
+
+export type UserRole = 'platform_admin' | 'business_owner';
+
+export type TenantPlan = 'starter' | 'growth' | 'enterprise';
+export type TenantStatus = 'active' | 'trial' | 'expired' | 'past_due' | 'cancelled' | 'suspended';
+
+export interface Tenant {
+  id: string;
+  name: string;
+  slug: string;
+  domain: string;
+  plan: TenantPlan;
+  status: TenantStatus;
+  ownerName: string;
+  ownerEmail: string;
+  ownerPhone: string;
+  mrr: number;
+  currency: string;
+  customerCount: number;
+  invoiceCount: number;
+  createdAt: string;
+  renewalDate: string;
+  trialStartDate?: string;
+  trialExpiryDate?: string;
+  trialDaysRemaining?: number;
+  paymentStatus?: 'paid' | 'pending' | 'trial' | 'failed' | 'overdue';
+  logo?: string;
+  location: string;
+  gstin?: string;
+}
+
+export interface SubscriptionPlan {
+  id: string;
+  name: string;
+  tag: string;
+  priceMonthly: number;
+  priceYearly: number;
+  popular?: boolean;
+  description: string;
+  features: string[];
+  maxInvoices: number | 'Unlimited';
+  maxProducts: number | 'Unlimited';
+  maxUsers: number;
+  status?: 'active' | 'archived' | 'inactive';
+}
+
+export type SubscriptionStatus =
+  | 'active'
+  | 'trial'
+  | 'past_due'
+  | 'expired'
+  | 'cancelled'
+  | 'suspended';
+
+export type OwnerSubscriptionState =
+  | 'active'
+  | 'trial'
+  | 'trial_expired'
+  | 'expiring_soon'
+  | 'grace_period'
+  | 'expired_restricted'
+  | 'cancelled'
+  | 'suspended';
+
+export interface OwnerSubscriptionDetails {
+  planId: string;
+  planName: string;
+  state: OwnerSubscriptionState;
+  billingCycle: 'monthly' | 'yearly';
+  amount: number;
+  startDate: string;
+  expiryDate: string;
+  trialStartDate?: string;
+  trialExpiryDate?: string;
+  trialDaysRemaining?: number;
+  isTrial?: boolean;
+  hasPaidSubscription?: boolean;
+  gracePeriodDaysRemaining?: number;
+  paidThroughDate?: string;
+  suspensionReason?: string;
+  readOnlyAllowed: boolean;
+}
+
+export interface TenantSubscription {
+  id: string;
+  tenantId: string;
+  tenantName: string;
+  planId: string;
+  planName: string;
+  amount: number;
+  interval: 'monthly' | 'yearly';
+  status: SubscriptionStatus;
+  startDate: string;
+  renewalDate: string;
+  expiryDate?: string;
+  autoRenew: boolean;
+}
+
+export interface AdminSubscriptionPayment {
+  id: string;
+  reference: string;
+  tenantId: string;
+  tenantName: string;
+  planId: string;
+  planName: string;
+  amount: number;
+  date: string;
+  method: 'card' | 'upi' | 'net_banking' | 'wire';
+  status: 'succeeded' | 'failed' | 'pending' | 'refunded';
+  billingCycle: 'monthly' | 'yearly';
+  invoiceUrl?: string;
+  failureReason?: string;
+}
+
+export interface AdminCoupon {
+  id: string;
+  code: string;
+  discountType: 'percentage' | 'fixed';
+  discountValue: number;
+  validFrom: string;
+  validUntil: string;
+  usageLimit: number;
+  usedCount: number;
+  applicablePlans: string[];
+  status: 'active' | 'inactive' | 'expired';
+  description?: string;
+}
+
+export interface AdminNotification {
+  id: string;
+  type: 'payment_failed' | 'trial_expiring' | 'new_business' | 'subscription_cancelled' | 'system';
+  title: string;
+  message: string;
+  timestamp: string;
+  read: boolean;
+  severity: 'info' | 'warning' | 'error' | 'success';
+  actionLink?: string;
+  targetBusiness?: string;
+}
+
+export interface AdminPlatformSettings {
+  platformName: string;
+  supportEmail: string;
+  contactPhone: string;
+  companyLegalName: string;
+  gstin: string;
+  address: string;
+  city: string;
+  state: string;
+  defaultCurrency: string;
+  trialDays: number;
+  dunningGracePeriodDays: number;
+  maintenanceMode: boolean;
+  paymentGatewayLive: boolean;
+  allowNewSignups: boolean;
+}
+
+export interface AuditLog {
+  id: string;
+  tenantId?: string;
+  tenantName?: string;
+  actor: string;
+  role: string;
+  action: string;
+  details: string;
+  ipAddress: string;
+  timestamp: string;
+  status: 'success' | 'warning' | 'failed';
 }
 

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
 import { LogOut } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import LogoutConfirmationModal from './LogoutConfirmationModal';
@@ -16,13 +16,19 @@ export const LogoutButton: React.FC<LogoutButtonProps> = ({
   isMobile = false,
 }) => {
   const [showModal, setShowModal] = useState(false);
-  const { logout, owner } = useApp();
+  const { logout, adminLogout, owner } = useApp();
   const navigate = useNavigate();
+  const location = useLocation();
 
   const handleConfirmLogout = () => {
     setShowModal(false);
-    logout();
-    navigate('/login');
+    if (location.pathname.startsWith('/admin')) {
+      adminLogout();
+      navigate('/admin/login');
+    } else {
+      logout();
+      navigate('/login');
+    }
   };
 
   return (
