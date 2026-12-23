@@ -34,17 +34,13 @@ const ownerMainMenu: NavItemDef[] = [
 
 const ownerFinanceMenu: NavItemDef[] = [
   { id: 'expenses', label: 'Expenses', path: '/expenses', icon: TrendingDown },
-  { id: 'banking', label: 'Banking & Cash', path: '/banking', icon: Landmark },
   { id: 'gst', label: 'GST & Tax', path: '/gst', icon: Calculator },
   { id: 'reports', label: 'Reports & Analytics', path: '/reports', icon: BarChart3 },
 ];
 
 const ownerSettingsMenu: NavItemDef[] = [
-  { id: 'staff', label: 'Staff Management', path: '/staff', icon: UserCog },
-  { id: 'notifications', label: 'Notifications', path: '/notifications', icon: Bell },
   { id: 'subscription', label: 'Subscription & Plans', path: '/subscription', icon: Sparkles },
   { id: 'settings', label: 'Business Settings', path: '/settings', icon: Settings },
-  { id: 'profile', label: 'My Profile', path: '/profile', icon: User },
 ];
 
 const adminMenu: NavItemDef[] = [
@@ -79,7 +75,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ role }) => {
   }
 
   const cashierAllowedIds = new Set([
-    'dashboard', 'billing', 'customers', 'payments', 'notifications', 'profile',
+    'dashboard', 'billing', 'customers', 'payments',
   ]);
 
   const activeRole: UserRole =
@@ -120,9 +116,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ role }) => {
     >
       {/* Brand Header */}
       <div
-        className={`flex items-center border-b border-white/10 flex-shrink-0 transition-all duration-300 ${
-          sidebarCollapsed ? 'px-3 py-4 justify-center' : 'px-5 py-4 gap-3'
-        }`}
+        className={`flex items-center border-b border-white/10 flex-shrink-0 transition-all duration-300 ${sidebarCollapsed ? 'px-3 py-4 justify-center' : 'px-5 py-4 gap-3'
+          }`}
       >
         <div
           className={`flex-shrink-0 w-9 h-9 rounded-xl bg-gradient-to-br ${branding.iconBg} flex items-center justify-center shadow-lg shadow-black/20`}
@@ -175,17 +170,17 @@ export const Sidebar: React.FC<SidebarProps> = ({ role }) => {
             {ownerMainMenu
               .filter(item => !isCashier || cashierAllowedIds.has(item.id))
               .map(item => (
-              <SidebarNavItem
-                key={item.id}
-                item={item}
-                collapsed={sidebarCollapsed}
-                active={
-                  item.exact
-                    ? location.pathname === item.path
-                    : location.pathname.startsWith(item.path)
-                }
-              />
-            ))}
+                <SidebarNavItem
+                  key={item.id}
+                  item={item}
+                  collapsed={sidebarCollapsed}
+                  active={
+                    item.exact
+                      ? location.pathname === item.path
+                      : location.pathname.startsWith(item.path)
+                  }
+                />
+              ))}
 
             {!isCashier && (
               <>
@@ -215,13 +210,13 @@ export const Sidebar: React.FC<SidebarProps> = ({ role }) => {
             {ownerSettingsMenu
               .filter(item => !isCashier || cashierAllowedIds.has(item.id))
               .map(item => (
-              <SidebarNavItem
-                key={item.id}
-                item={item}
-                collapsed={sidebarCollapsed}
-                active={location.pathname.startsWith(item.path)}
-              />
-            ))}
+                <SidebarNavItem
+                  key={item.id}
+                  item={item}
+                  collapsed={sidebarCollapsed}
+                  active={location.pathname.startsWith(item.path)}
+                />
+              ))}
           </>
         )}
       </nav>
@@ -238,9 +233,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ role }) => {
         aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
       >
         <ChevronLeft
-          className={`w-3.5 h-3.5 transition-transform duration-300 ${
-            sidebarCollapsed ? 'rotate-180' : ''
-          }`}
+          className={`w-3.5 h-3.5 transition-transform duration-300 ${sidebarCollapsed ? 'rotate-180' : ''
+            }`}
         />
       </button>
     </aside>
@@ -260,14 +254,12 @@ const SidebarNavItem: React.FC<SidebarNavItemProps> = ({ item, collapsed, active
     <NavLink
       to={item.path}
       title={collapsed ? item.label : undefined}
-      className={`nav-item relative group ${active ? 'nav-item-active' : 'nav-item-inactive'} ${
-        collapsed ? 'justify-center px-0 w-full' : ''
-      }`}
+      className={`nav-item relative group ${active ? 'nav-item-active' : 'nav-item-inactive'} ${collapsed ? 'justify-center px-0 w-full' : ''
+        }`}
     >
       <Icon
-        className={`w-5 h-5 flex-shrink-0 ${
-          active ? 'text-white' : 'text-slate-400 group-hover:text-white'
-        }`}
+        className={`w-5 h-5 flex-shrink-0 ${active ? 'text-white' : 'text-slate-400 group-hover:text-white'
+          }`}
       />
       {!collapsed && <span className="truncate">{item.label}</span>}
 

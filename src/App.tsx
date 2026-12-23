@@ -37,10 +37,8 @@ import SuppliersPage from './pages/SuppliersPage';
 import PurchasesPage from './pages/PurchasesPage';
 import PaymentsPage from './pages/PaymentsPage';
 import ExpensesPage from './pages/ExpensesPage';
-import BankingPage from './pages/BankingPage';
 import GSTPage from './pages/GSTPage';
 import ReportsPage from './pages/ReportsPage';
-import StaffPage from './pages/StaffPage';
 import SettingsPage from './pages/SettingsPage';
 import OwnerProfilePage from './pages/OwnerProfilePage';
 import NotificationsPage from './pages/NotificationsPage';
@@ -161,10 +159,10 @@ const AppRoutes: React.FC = () => (
       <Route path="purchases" element={<PurchasesPage />} />
       <Route path="payments" element={<PaymentsPage />} />
       <Route path="expenses" element={<ExpensesPage />} />
-      <Route path="banking" element={<BankingPage />} />
+      <Route path="banking/*" element={<Navigate to="/" replace />} />
       <Route path="gst" element={<GSTPage />} />
       <Route path="reports" element={<ReportsPage />} />
-      <Route path="staff" element={<StaffPage />} />
+      <Route path="staff/*" element={<Navigate to="/" replace />} />
       <Route path="settings" element={<SettingsPage />} />
       <Route path="profile" element={<OwnerProfilePage />} />
       <Route path="notifications" element={<NotificationsPage />} />
@@ -184,10 +182,10 @@ const AppRoutes: React.FC = () => (
     <Route path="/business/purchases" element={<Navigate to="/purchases" replace />} />
     <Route path="/business/payments" element={<Navigate to="/payments" replace />} />
     <Route path="/business/expenses" element={<Navigate to="/expenses" replace />} />
-    <Route path="/business/banking" element={<Navigate to="/banking" replace />} />
+    <Route path="/business/banking/*" element={<Navigate to="/" replace />} />
     <Route path="/business/gst" element={<Navigate to="/gst" replace />} />
     <Route path="/business/reports" element={<Navigate to="/reports" replace />} />
-    <Route path="/business/staff" element={<Navigate to="/staff" replace />} />
+    <Route path="/business/staff/*" element={<Navigate to="/" replace />} />
     <Route path="/business/notifications" element={<Navigate to="/notifications" replace />} />
     <Route path="/business/subscription" element={<Navigate to="/subscription" replace />} />
     <Route path="/business/settings" element={<Navigate to="/settings" replace />} />

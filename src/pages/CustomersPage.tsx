@@ -223,36 +223,32 @@ export const CustomersPage: React.FC = () => {
           <div className="flex items-center gap-1.5 p-1 bg-slate-100 rounded-xl overflow-x-auto">
             <button
               onClick={() => setTabFilter('all')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap ${
-                tabFilter === 'all' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'
-              }`}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap ${tabFilter === 'all' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'
+                }`}
             >
               All ({customers.length})
             </button>
             <button
               onClick={() => setTabFilter('outstanding')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap flex items-center gap-1.5 ${
-                tabFilter === 'outstanding'
-                  ? 'bg-red-600 text-white shadow-sm'
-                  : 'text-red-700 bg-red-50 hover:bg-red-100'
-              }`}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap flex items-center gap-1.5 ${tabFilter === 'outstanding'
+                ? 'bg-red-600 text-white shadow-sm'
+                : 'text-red-700 bg-red-50 hover:bg-red-100'
+                }`}
             >
               <AlertTriangle className="w-3 h-3" />
               Outstanding Only ({customersWithDues})
             </button>
             <button
               onClick={() => setTabFilter('active')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap ${
-                tabFilter === 'active' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'
-              }`}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap ${tabFilter === 'active' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'
+                }`}
             >
               Active ({customers.filter(c => c.status === 'active').length})
             </button>
             <button
               onClick={() => setTabFilter('inactive')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap ${
-                tabFilter === 'inactive' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'
-              }`}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap ${tabFilter === 'inactive' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'
+                }`}
             >
               Inactive ({customers.filter(c => c.status === 'inactive').length})
             </button>
@@ -503,9 +499,8 @@ export const CustomersPage: React.FC = () => {
           return (
             <div
               key={c.id}
-              className={`bg-white rounded-2xl p-4 border transition-all duration-200 shadow-sm space-y-3 ${
-                l.outstandingAmount > 0 ? 'border-amber-200 bg-amber-50/10' : 'border-slate-100'
-              }`}
+              className={`bg-white rounded-2xl p-4 border transition-all duration-200 shadow-sm space-y-3 ${l.outstandingAmount > 0 ? 'border-amber-200 bg-amber-50/10' : 'border-slate-100'
+                }`}
             >
               {/* Card Header */}
               <div className="flex items-start justify-between gap-2">
@@ -661,7 +656,7 @@ export const CustomersPage: React.FC = () => {
           customerInvoices={
             invoices.filter(
               i => i.customerId === paymentCustomer.id ||
-              (i.customerName && i.customerName.toLowerCase() === paymentCustomer.name.toLowerCase())
+                (i.customerName && i.customerName.toLowerCase() === paymentCustomer.name.toLowerCase())
             )
           }
         />

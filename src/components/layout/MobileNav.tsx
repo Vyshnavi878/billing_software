@@ -39,14 +39,10 @@ const ownerDrawerItems: MobileNavItem[] = [
   { id: 'purchases', label: 'Purchase Management', path: '/purchases', icon: ShoppingCart },
   { id: 'payments', label: 'Payments & Transactions', path: '/payments', icon: CreditCard },
   { id: 'expenses', label: 'Expenses', path: '/expenses', icon: TrendingDown },
-  { id: 'banking', label: 'Banking & Cash', path: '/banking', icon: Landmark },
   { id: 'gst', label: 'GST & Tax', path: '/gst', icon: Calculator },
   { id: 'reports', label: 'Reports & Analytics', path: '/reports', icon: BarChart3 },
-  { id: 'staff', label: 'Staff Management', path: '/staff', icon: UserCog },
-  { id: 'notifications', label: 'Notifications', path: '/notifications', icon: Bell },
   { id: 'subscription', label: 'Subscription & Plans', path: '/subscription', icon: Sparkles },
   { id: 'settings', label: 'Business Settings', path: '/settings', icon: Settings },
-  { id: 'profile', label: 'My Profile', path: '/profile', icon: User },
 ];
 
 // Platform Admin items
@@ -78,7 +74,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({ role }) => {
   const { mobileMenuOpen, closeMobileMenu, store, currentRole, staffSubRole } = useApp();
   const location = useLocation();
   const cashierAllowedIds = new Set([
-    'dashboard', 'billing', 'customers', 'payments', 'notifications', 'profile',
+    'dashboard', 'billing', 'customers', 'payments',
   ]);
 
   const activeRole: UserRole =
