@@ -76,7 +76,7 @@ export const SubscriptionPage: React.FC = () => {
   // Tenant's SaaS subscription payments (separate from store customer invoices!)
   const ownerSubscriptionPayments = useMemo(() => {
     return adminSubscriptionPayments.filter(
-      p => p.tenantId === 'tenant-1' || p.tenantName.toLowerCase().includes('kumar')
+      p => p.tenantId === 'BUS-0001' || p.tenantId === 'tenant-1' || p.tenantName.toLowerCase().includes('kumar')
     );
   }, [adminSubscriptionPayments]);
 
@@ -246,11 +246,12 @@ export const SubscriptionPage: React.FC = () => {
                 }}
                 className="bg-transparent text-xs font-bold text-white border-0 focus:ring-0 cursor-pointer p-0"
               >
-                <option value="active" className="bg-slate-900">Active</option>
-                <option value="trial" className="bg-slate-900">Trial</option>
+                <option value="active" className="bg-slate-900">Active Paid</option>
+                <option value="trial" className="bg-slate-900">Trial Active</option>
                 <option value="expiring_soon" className="bg-slate-900">Expiring Soon</option>
                 <option value="grace_period" className="bg-slate-900">Grace Period</option>
-                <option value="expired_restricted" className="bg-slate-900">Expired (Restricted)</option>
+                <option value="trial_expired" className="bg-slate-900">Trial Expired</option>
+                <option value="expired_restricted" className="bg-slate-900">Paid Expired (Restricted)</option>
                 <option value="cancelled" className="bg-slate-900">Cancelled</option>
                 <option value="suspended" className="bg-slate-900">Suspended</option>
               </select>
@@ -259,11 +260,11 @@ export const SubscriptionPage: React.FC = () => {
         </div>
 
         {/* Quota Metrics Bars */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mt-8 pt-6 border-t border-white/10">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mt-8 pt-6 border-t border-white/10">
           <div>
             <div className="flex items-center justify-between text-xs mb-1.5">
-              <span className="text-slate-400">Monthly Invoices</span>
-              <span className="font-bold text-white">420 / Unlimited</span>
+              <span className="text-slate-400">Invoice Usage</span>
+              <span className="font-bold text-white">420 / {currentPlan.maxInvoices}</span>
             </div>
             <div className="w-full bg-white/10 h-2 rounded-full overflow-hidden">
               <div className="bg-primary-500 h-full w-1/4 rounded-full" />
@@ -272,21 +273,31 @@ export const SubscriptionPage: React.FC = () => {
 
           <div>
             <div className="flex items-center justify-between text-xs mb-1.5">
-              <span className="text-slate-400">Inventory Products</span>
-              <span className="font-bold text-white">28 / 5,000</span>
+              <span className="text-slate-400">Product Usage</span>
+              <span className="font-bold text-white">28 / {currentPlan.maxProducts}</span>
             </div>
             <div className="w-full bg-white/10 h-2 rounded-full overflow-hidden">
-              <div className="bg-indigo-400 h-full w-[8%] rounded-full" />
+              <div className="bg-indigo-400 h-full w-[12%] rounded-full" />
             </div>
           </div>
 
           <div>
             <div className="flex items-center justify-between text-xs mb-1.5">
-              <span className="text-slate-400">Staff & Cashier Seats</span>
-              <span className="font-bold text-white">1 / 5 Seats</span>
+              <span className="text-slate-400">Staff Usage</span>
+              <span className="font-bold text-white">3 / {currentPlan.maxUsers} Seats</span>
             </div>
             <div className="w-full bg-white/10 h-2 rounded-full overflow-hidden">
-              <div className="bg-emerald-400 h-full w-[20%] rounded-full" />
+              <div className="bg-emerald-400 h-full w-[45%] rounded-full" />
+            </div>
+          </div>
+
+          <div>
+            <div className="flex items-center justify-between text-xs mb-1.5">
+              <span className="text-slate-400">Storage Usage</span>
+              <span className="font-bold text-white">1.4 GB / 10 GB</span>
+            </div>
+            <div className="w-full bg-white/10 h-2 rounded-full overflow-hidden">
+              <div className="bg-violet-400 h-full w-[14%] rounded-full" />
             </div>
           </div>
         </div>
@@ -419,7 +430,7 @@ export const SubscriptionPage: React.FC = () => {
                           : 'bg-slate-900 hover:bg-slate-800 text-white'
                       }`}
                     >
-                      {plan.priceMonthly > currentPlan.priceMonthly ? 'Upgrade to ' : 'Switch to '}
+                      {plan.priceMonthly > currentPlan.priceMonthly ? 'Upgrade to ' : 'Downgrade to '}
                       {plan.name}
                     </button>
                   )}
@@ -427,6 +438,48 @@ export const SubscriptionPage: React.FC = () => {
               </div>
             );
           })}
+        </div>
+      </div>
+
+      {/* Plan Feature Comparison Table */}
+      <div className="bg-white rounded-3xl border border-slate-100 shadow-sm overflow-hidden">
+        <div className="px-6 py-5 border-b border-slate-100">
+          <h2 className="text-lg font-bold text-slate-900">Plan Feature Comparison</h2>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Compare limits and features across Free Trial, Basic, Standard, and Premium tiers.
+          </p>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="table-base text-xs">
+            <thead>
+              <tr>
+                <th>Feature</th>
+                <th>Free Trial (14d)</th>
+                <th>Basic (Starter)</th>
+                <th>Standard (Growth)</th>
+                <th>Premium (Enterprise)</th>
+              </tr>
+            </thead>
+            <tbody>
+              {[
+                ['Monthly Invoices', 'Unlimited (14 days)', '100 / mo', 'Unlimited', 'Unlimited'],
+                ['Products Limit', '500 items', '50 items', '5,000 items', 'Unlimited'],
+                ['Staff Users', '3 seats', '1 seat', '5 seats', '50 seats'],
+                ['Cloud Storage', '2 GB', '1 GB', '10 GB', '100 GB'],
+                ['GST & GSTR Reports', 'Included', 'Basic', 'Full GSTR-1 & 3B', 'Full + Audit Export'],
+                ['WhatsApp Invoice Share', 'Included', '—', 'Included', 'Included'],
+                ['Priority Support', 'Email', 'Email', 'Chat & Email', 'Dedicated Manager'],
+              ].map(([feat, trial, basic, std, prem]) => (
+                <tr key={feat}>
+                  <td className="font-bold text-slate-900">{feat}</td>
+                  <td className="text-slate-600">{trial}</td>
+                  <td className="text-slate-600">{basic}</td>
+                  <td className="font-semibold text-primary-700">{std}</td>
+                  <td className="font-semibold text-slate-900">{prem}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       </div>
 

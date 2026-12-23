@@ -74,18 +74,31 @@
            shadow-lg shadow-primary-600/30 transition-all duration-200
            hover:bg-primary-700 hover:shadow-xl hover:shadow-primary-600/40 hover:-translate-y-0.5
            active:translate-y-0 active:shadow-md
+           focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/40 focus-visible:ring-offset-1
            disabled:opacity-60 disabled:cursor-not-allowed disabled:hover:translate-y-0 disabled:hover:shadow-lg;
   }
   .btn-secondary {
     @apply flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-6 py-3 text-sm font-semibold text-slate-700
-           transition-all duration-200
+           shadow-sm transition-all duration-200
            hover:bg-slate-50 hover:border-slate-300 hover:-translate-y-0.5
-           active:translate-y-0;
+           active:translate-y-0
+           focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/30 focus-visible:ring-offset-1
+           disabled:opacity-60 disabled:cursor-not-allowed disabled:hover:translate-y-0;
+  }
+  .btn-danger {
+    @apply flex items-center justify-center gap-2 rounded-xl bg-rose-600 px-6 py-3 text-sm font-semibold text-white
+           shadow-lg shadow-rose-600/25 transition-all duration-200
+           hover:bg-rose-700 hover:shadow-xl hover:shadow-rose-600/30 hover:-translate-y-0.5
+           active:translate-y-0 active:shadow-md
+           focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/40 focus-visible:ring-offset-1
+           disabled:opacity-60 disabled:cursor-not-allowed disabled:hover:translate-y-0 disabled:hover:shadow-lg;
   }
   .btn-ghost {
     @apply flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-medium text-slate-600
            transition-all duration-200
-           hover:bg-slate-100 hover:text-slate-900;
+           hover:bg-slate-100 hover:text-slate-900
+           focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/30
+           disabled:opacity-60 disabled:cursor-not-allowed;
   }
 
   /* Badge */

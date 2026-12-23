@@ -19,6 +19,13 @@ export type BadgeStatus =
   | 'past_due'
   | 'success'
   | 'warning'
+  | 'expired'
+  | 'trial_expired'
+  | 'expiring_soon'
+  | 'grace_period'
+  | 'expired_restricted'
+  | 'inactive'
+  | 'refunded'
   | 'starter'
   | 'growth'
   | 'enterprise'
@@ -182,6 +189,55 @@ const statusConfig: Record<
     text: 'text-blue-700',
     border: 'border-blue-200/80',
     dot: 'bg-blue-500',
+  },
+  expired: {
+    label: 'Expired',
+    bg: 'bg-rose-50',
+    text: 'text-rose-700',
+    border: 'border-rose-200/80',
+    dot: 'bg-rose-500',
+  },
+  trial_expired: {
+    label: 'Trial Expired',
+    bg: 'bg-rose-50',
+    text: 'text-rose-700',
+    border: 'border-rose-200/80',
+    dot: 'bg-rose-500',
+  },
+  expired_restricted: {
+    label: 'Expired (Restricted)',
+    bg: 'bg-rose-50',
+    text: 'text-rose-700',
+    border: 'border-rose-200/80',
+    dot: 'bg-rose-500',
+  },
+  expiring_soon: {
+    label: 'Expiring Soon',
+    bg: 'bg-amber-50',
+    text: 'text-amber-700',
+    border: 'border-amber-200/80',
+    dot: 'bg-amber-500',
+  },
+  grace_period: {
+    label: 'Grace Period',
+    bg: 'bg-orange-50',
+    text: 'text-orange-700',
+    border: 'border-orange-200/80',
+    dot: 'bg-orange-500',
+  },
+  refunded: {
+    label: 'Refunded',
+    bg: 'bg-blue-50',
+    text: 'text-blue-700',
+    border: 'border-blue-200/80',
+    dot: 'bg-blue-500',
+  },
+  inactive: {
+    label: 'Inactive',
+    bg: 'bg-slate-100',
+    text: 'text-slate-600',
+    border: 'border-slate-200',
+    dot: 'bg-slate-400',
   },
   draft: {
     label: 'Draft',

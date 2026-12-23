@@ -1,173 +1,215 @@
 import React, { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import {
-  Zap, ArrowRight, Mail, ArrowLeft, CheckCircle2,
-  AlertCircle, Shield, KeyRound,
-} from 'lucide-react';
+import { Mail, ArrowRight, ArrowLeft, AlertCircle, KeyRound, ShieldCheck } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import {
+  AuthSplitLayout,
+  OtpInput,
+  ResendTimer,
+  AuthAlert,
+} from '../components/auth';
+import { Button } from '../components/ui';
+
+type RecoveryStep = 'request' | 'verify';
 
 export const ForgotPasswordPage: React.FC = () => {
   const navigate = useNavigate();
   const { showToast } = useApp();
 
-  const [email, setEmail] = useState('');
+  const [step, setStep] = useState<RecoveryStep>('request');
+  const [contact, setContact] = useState('');
+  const [otp, setOtp] = useState('');
   const [loading, setLoading] = useState(false);
-  const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState('');
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const isEmail = contact.includes('@');
+
+  const handleSend = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!email.trim()) {
-      setError('Email address is required');
+    const trimmed = contact.trim();
+    if (!trimmed) {
+      setError('Registered email or mobile number is required');
       return;
     }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      setError('Please enter a valid email address');
+    if (!/^[\w.+-]+@[\w-]+\.[a-z]{2,}$/i.test(trimmed) && !/^\+?[\d\s-]{10,}$/.test(trimmed)) {
+      setError('Please enter a valid email address or 10-digit mobile number');
       return;
     }
 
     setError('');
     setLoading(true);
-
     setTimeout(() => {
       setLoading(false);
-      setSubmitted(true);
-      showToast('Password reset link sent to ' + email, 'info');
+      setStep('verify');
+      showToast(
+        isEmail ? `Reset link & code sent to ${trimmed}` : `6-digit OTP sent to ${trimmed}`,
+        'info'
+      );
     }, 700);
   };
 
+  const handleVerify = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (otp.length !== 6) {
+      setError('Please enter the complete 6-digit verification code');
+      return;
+    }
+    if (otp === '000000') {
+      setError('Invalid verification code. Please check and try again.');
+      return;
+    }
+
+    setError('');
+    setLoading(true);
+    setTimeout(() => {
+      setLoading(false);
+      navigate('/reset-password', { state: { contact: contact.trim(), verified: true } });
+    }, 650);
+  };
+
+  const handleResend = () => {
+    setOtp('');
+    setError('');
+    showToast(`New verification code sent to ${contact.trim()}`, 'info');
+  };
+
   return (
-    <div className="min-h-screen flex items-center justify-center bg-slate-50 px-4 py-12 relative overflow-hidden">
-      {/* Background decoration */}
-      <div className="absolute inset-0 pointer-events-none">
-        <div className="absolute -top-32 -left-32 w-96 h-96 bg-primary-600/10 rounded-full blur-3xl" />
-        <div className="absolute -bottom-24 -right-24 w-80 h-80 bg-indigo-600/10 rounded-full blur-3xl" />
-      </div>
-
-      <div className="max-w-md w-full relative z-10">
-        {/* Brand header */}
-        <div className="flex items-center justify-center gap-2.5 mb-8">
-          <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-primary-500 to-indigo-600 flex items-center justify-center shadow-lg shadow-primary-500/30">
-            <Zap className="w-5 h-5 text-white" />
-          </div>
-          <span className="text-2xl font-black text-slate-900 tracking-tight">
-            Bill<span className="text-primary-600">Flow</span>
+    <AuthSplitLayout
+      headline={
+        <>
+          Recover your
+          <br />
+          <span className="text-transparent bg-clip-text bg-gradient-to-r from-primary-400 to-indigo-400">
+            account safely
           </span>
-        </div>
-
-        {/* Card */}
-        <div className="bg-white rounded-3xl border border-slate-100 shadow-xl p-8 sm:p-10">
-          {!submitted ? (
-            <>
-              <div className="w-12 h-12 rounded-2xl bg-primary-50 border border-primary-100 text-primary-600 flex items-center justify-center mb-5">
-                <KeyRound className="w-6 h-6" />
-              </div>
-
-              <h1 className="text-2xl font-black text-slate-900 tracking-tight">
-                Forgot password?
-              </h1>
-              <p className="text-xs sm:text-sm text-slate-500 mt-1.5 leading-relaxed">
-                No worries! Enter the email address associated with your store account and we'll send you a password reset link.
-              </p>
-
-              <form onSubmit={handleSubmit} className="mt-6 space-y-4">
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-                    Your Registered Email
-                  </label>
-                  <div className="relative">
-                    <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-                    <input
-                      type="email"
-                      value={email}
-                      onChange={e => {
-                        setEmail(e.target.value);
-                        setError('');
-                      }}
-                      placeholder="e.g. rajesh@billflow.in"
-                      className={`input-base pl-10 text-sm ${error ? 'input-error' : ''}`}
-                    />
-                  </div>
-                  {error && (
-                    <p className="text-xs text-rose-600 mt-1.5 flex items-center gap-1">
-                      <AlertCircle className="w-3.5 h-3.5" /> {error}
-                    </p>
-                  )}
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={loading}
-                  className="btn-primary w-full h-11 text-sm font-bold shadow-md shadow-primary-600/20"
-                >
-                  {loading ? (
-                    <div className="flex items-center gap-2">
-                      <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                      <span>Sending instructions...</span>
-                    </div>
-                  ) : (
-                    <div className="flex items-center justify-center gap-2">
-                      <span>Send Reset Link</span>
-                      <ArrowRight className="w-4 h-4" />
-                    </div>
-                  )}
-                </button>
-              </form>
-            </>
-          ) : (
-            <div className="text-center py-4 space-y-4">
-              <div className="w-14 h-14 rounded-2xl bg-emerald-50 border border-emerald-100 text-emerald-600 flex items-center justify-center mx-auto">
-                <CheckCircle2 className="w-7 h-7" />
-              </div>
-
-              <h2 className="text-xl font-black text-slate-900 tracking-tight">
-                Instructions Sent!
-              </h2>
-
-              <p className="text-xs sm:text-sm text-slate-500 leading-relaxed">
-                We've sent a simulated password recovery email to{' '}
-                <span className="font-bold text-slate-800">{email}</span>. Click below to proceed to the reset screen for testing.
-              </p>
-
-              <div className="pt-2 flex flex-col gap-2">
-                <button
-                  type="button"
-                  onClick={() => navigate('/reset-password')}
-                  className="btn-primary w-full h-11 text-sm font-bold shadow-md"
-                >
-                  Proceed to Reset Password
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setSubmitted(false)}
-                  className="text-xs font-semibold text-slate-500 hover:text-slate-800 py-2 cursor-pointer"
-                >
-                  Try another email
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* Back to login link */}
-          <div className="mt-6 pt-6 border-t border-slate-100 text-center">
-            <Link
-              to="/login"
-              className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-600 hover:text-primary-600 transition-colors"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              <span>Back to Login</span>
-            </Link>
+        </>
+      }
+      subheadline="Encrypted account recovery protects your store's billing, customer, and GST records."
+      showStats={false}
+    >
+      {step === 'request' ? (
+        <div>
+          <div className="w-12 h-12 rounded-2xl bg-primary-50 border border-primary-100 text-primary-600 flex items-center justify-center mb-5">
+            <KeyRound className="w-6 h-6" aria-hidden="true" />
           </div>
-        </div>
 
-        {/* Security badge */}
-        <div className="flex items-center justify-center gap-2 text-xs text-slate-400 mt-6">
-          <Shield className="w-3.5 h-3.5 text-slate-400" />
-          <span>Encrypted Account Recovery System</span>
+          <h1 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
+            Forgot password?
+          </h1>
+          <p className="text-sm text-slate-500 mt-1.5 leading-relaxed">
+            Enter your registered email address or mobile number and we'll send you a reset link or 6-digit OTP.
+          </p>
+
+          <form onSubmit={handleSend} className="mt-7 space-y-5" noValidate>
+            <div>
+              <label htmlFor="forgot-contact" className="block text-sm font-semibold text-slate-700 mb-1.5">
+                Email or Mobile Number
+              </label>
+              <div className="relative">
+                <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" aria-hidden="true" />
+                <input
+                  id="forgot-contact"
+                  type="text"
+                  value={contact}
+                  onChange={e => {
+                    setContact(e.target.value);
+                    setError('');
+                  }}
+                  placeholder="name@store.com or +91 98765 43210"
+                  disabled={loading}
+                  aria-invalid={!!error || undefined}
+                  className={`input-base pl-10 ${error ? 'input-error' : ''}`}
+                />
+              </div>
+              {error && (
+                <p role="alert" className="text-xs text-rose-600 mt-1.5 flex items-center gap-1 font-medium">
+                  <AlertCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" /> {error}
+                </p>
+              )}
+            </div>
+
+            <Button
+              type="submit"
+              size="lg"
+              fullWidth
+              isLoading={loading}
+              loadingText="Sending verification..."
+              rightIcon={ArrowRight}
+            >
+              Send Reset Link / OTP
+            </Button>
+          </form>
         </div>
+      ) : (
+        <div>
+          <div className="w-12 h-12 rounded-2xl bg-indigo-50 border border-indigo-100 text-indigo-600 flex items-center justify-center mb-5">
+            <ShieldCheck className="w-6 h-6" aria-hidden="true" />
+          </div>
+
+          <h1 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
+            Verify your identity
+          </h1>
+          <p className="text-sm text-slate-500 mt-1.5 leading-relaxed">
+            Enter the 6-digit verification code sent to{' '}
+            <span className="font-bold text-slate-800">{contact}</span>.
+          </p>
+
+          <AuthAlert variant="info" className="mt-5">
+            Enter any 6-digit code to simulate verification (use <span className="font-mono font-bold">000000</span> to preview an invalid code error).
+          </AuthAlert>
+
+          <form onSubmit={handleVerify} className="mt-6 space-y-5" noValidate>
+            <OtpInput
+              value={otp}
+              onChange={val => {
+                setOtp(val);
+                setError('');
+              }}
+              error={error}
+              disabled={loading}
+              label="Password reset verification code"
+            />
+
+            <Button
+              type="submit"
+              size="lg"
+              fullWidth
+              isLoading={loading}
+              loadingText="Verifying code..."
+              rightIcon={ArrowRight}
+            >
+              Verify &amp; Continue
+            </Button>
+
+            <ResendTimer initialSeconds={30} label="Resend code" onResend={handleResend} disabled={loading} />
+
+            <div className="text-center">
+              <button
+                type="button"
+                onClick={() => {
+                  setStep('request');
+                  setOtp('');
+                  setError('');
+                }}
+                className="text-xs font-semibold text-slate-500 hover:text-slate-800 transition-colors cursor-pointer"
+              >
+                Use a different email or mobile number
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      <div className="mt-7 pt-6 border-t border-slate-200/80 text-center">
+        <Link
+          to="/login"
+          className="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-600 hover:text-primary-600 transition-colors"
+        >
+          <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+          <span>Back to Sign In</span>
+        </Link>
       </div>
-    </div>
+    </AuthSplitLayout>
   );
 };
 

@@ -49,8 +49,15 @@ export interface Product {
   tenantId?: string;
   name: string;
   sku: string;
+  barcode?: string;
   category: string;
+  brand?: string;
+  itemType?: 'product' | 'service';
+  serviceCode?: string;
+  taxInclusive?: boolean;
+  isActive?: boolean;
   price: number;
+  mrp?: number;
   costPrice: number;
   stock: number;
   minStock: number;
@@ -322,6 +329,11 @@ export interface SubscriptionPlan {
   id: string;
   name: string;
   tag: string;
+  /** Fixed-duration model fields (e.g. "1 Month", "3 Months", "1 Year", "3 Years") */
+  durationLabel?: string;
+  durationMonths?: number;
+  price?: number;
+  /** Legacy fields kept populated for backwards compatibility with existing screens */
   priceMonthly: number;
   priceYearly: number;
   popular?: boolean;
@@ -378,11 +390,16 @@ export interface TenantSubscription {
   planName: string;
   amount: number;
   interval: 'monthly' | 'yearly';
+  durationLabel?: string;
+  durationMonths?: number;
   status: SubscriptionStatus;
   startDate: string;
   renewalDate: string;
   expiryDate?: string;
   autoRenew: boolean;
+  cancellationMode?: 'immediate' | 'period_end';
+  cancelledAt?: string;
+  cancellationReason?: string;
 }
 
 export interface AdminSubscriptionPayment {
@@ -406,13 +423,17 @@ export interface AdminCoupon {
   code: string;
   discountType: 'percentage' | 'fixed';
   discountValue: number;
+  maxDiscountAmount?: number;
+  minPurchaseAmount?: number;
   validFrom: string;
   validUntil: string;
-  usageLimit: number;
+  usageLimit: number | null;
+  usagePerBusiness?: number;
   usedCount: number;
   applicablePlans: string[];
-  status: 'active' | 'inactive' | 'expired';
+  status: 'active' | 'inactive' | 'expired' | 'exhausted';
   description?: string;
+  legacyPlansNote?: string;
 }
 
 export interface AdminNotification {

@@ -146,11 +146,50 @@ export const SubscriptionExpiredPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => navigate('/invoices')}
-                  className="text-xs font-bold text-primary-600 hover:text-primary-700 underline"
+                  className="text-xs font-bold text-primary-600 hover:text-primary-700 underline cursor-pointer"
                 >
                   Inspect Past Invoices →
                 </button>
               )}
+
+              <button
+                type="button"
+                onClick={() => navigate('/subscription/plans')}
+                className="text-xs font-bold text-indigo-600 hover:text-indigo-700 underline cursor-pointer"
+              >
+                Upgrade Plan →
+              </button>
+            </div>
+
+            {/* Permitted Data Export Actions */}
+            <div className="pt-3 mt-3 border-t border-slate-200/80 flex flex-wrap items-center gap-2">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mr-1">
+                Permitted Data Export:
+              </span>
+              <button
+                type="button"
+                onClick={() => showToast('Historical invoices exported as CSV (mock)', 'success')}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-[11px] font-semibold text-slate-700 cursor-pointer"
+              >
+                <FileText className="w-3.5 h-3.5 text-primary-600" />
+                Export Invoices CSV
+              </button>
+              <button
+                type="button"
+                onClick={() => showToast('Customer ledger exported as CSV (mock)', 'success')}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-[11px] font-semibold text-slate-700 cursor-pointer"
+              >
+                <Database className="w-3.5 h-3.5 text-indigo-600" />
+                Export Customers CSV
+              </button>
+              <button
+                type="button"
+                onClick={() => showToast('GST summary exported as PDF (mock)', 'success')}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-[11px] font-semibold text-slate-700 cursor-pointer"
+              >
+                <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+                Export GST PDF
+              </button>
             </div>
           </div>
         </div>

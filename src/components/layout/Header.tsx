@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
-import { useLocation } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import {
-  Menu, X, ShieldCheck, Store,
+  Menu, X, ShieldCheck, Store, Sparkles, CheckCircle2, Clock,
+  AlertTriangle, AlertCircle, ShieldAlert,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import type { UserRole } from '../../types';
@@ -12,45 +13,63 @@ import SearchInput from '../ui/SearchInput';
 const pageTitles: Record<string, { title: string; subtitle: string }> = {
   // Business Owner pages
   '/': { title: 'Dashboard', subtitle: 'Store performance and key metrics' },
-  '/billing': { title: 'Billing & POS', subtitle: 'Create invoices & quick billing' },
+  '/billing': { title: 'Sales & Billing', subtitle: 'Create invoices & quick billing' },
   '/billing/create': { title: 'Create Invoice', subtitle: 'Issue new GST compliant tax invoice' },
   '/billing/preview': { title: 'Invoice Preview', subtitle: 'Verify invoice details before issue' },
   '/billing/success': { title: 'Invoice Issued', subtitle: 'Invoice generated successfully' },
   '/invoices': { title: 'Invoices', subtitle: 'Track and manage all issued invoices' },
-  '/inventory': { title: 'Inventory', subtitle: 'Product catalog & stock movements' },
+  '/quotations': { title: 'Quotations', subtitle: 'Create estimates and convert to invoices' },
+  '/products': { title: 'Products & Services', subtitle: 'Manage your catalog, pricing and HSN/GST' },
+  '/inventory': { title: 'Inventory Management', subtitle: 'Product catalog & stock movements' },
   '/customers': { title: 'Customers', subtitle: 'Customer ledger & contact database' },
-  '/payments': { title: 'Payments', subtitle: 'Payment transactions and settlement' },
+  '/suppliers': { title: 'Suppliers', subtitle: 'Vendor directory and payable balances' },
+  '/purchases': { title: 'Purchase Management', subtitle: 'Purchase bills, stock-in and payables' },
+  '/payments': { title: 'Payments & Transactions', subtitle: 'Payment transactions and settlement' },
   '/expenses': { title: 'Expenses', subtitle: 'Track day-to-day business expenses' },
-  '/gst': { title: 'GST Compliance', subtitle: 'GSTR-1, GSTR-3B tax calculations' },
-  '/reports': { title: 'Business Reports', subtitle: 'Analytics and sales insights' },
+  '/banking': { title: 'Banking & Cash', subtitle: 'Bank accounts, cash drawer and UPI settlements' },
+  '/gst': { title: 'GST & Tax', subtitle: 'GSTR-1, GSTR-3B tax calculations' },
+  '/reports': { title: 'Reports & Analytics', subtitle: 'Analytics and sales insights' },
+  '/staff': { title: 'Staff Management', subtitle: 'Employees, roles and store access' },
   '/subscription': { title: 'Subscription & Plans', subtitle: 'Manage active plan, quota limits, and billing history' },
+  '/subscription/required': { title: 'Subscription Required', subtitle: 'Choose a plan to resume billing operations' },
   '/subscription/expired': { title: 'Subscription Expired', subtitle: 'Renew your subscription to resume billing operations' },
   '/subscription/suspended': { title: 'Account Suspended', subtitle: 'Compliance review & account resolution desk' },
-  '/settings': { title: 'Store Settings', subtitle: 'Business profile & preferences' },
+  '/settings': { title: 'Business Settings', subtitle: 'Business profile & preferences' },
+  '/profile': { title: 'My Profile', subtitle: 'Owner account details and security' },
   '/notifications': { title: 'Notifications', subtitle: 'Store alerts and system activity' },
 
   // Platform Admin pages
   '/admin': { title: 'Admin Dashboard', subtitle: 'Global SaaS metrics, MRR and system health' },
   '/admin/dashboard': { title: 'Admin Dashboard', subtitle: 'Global SaaS metrics, MRR and system health' },
-  '/admin/businesses': { title: 'Registered Businesses', subtitle: 'Monitor, activate and manage business accounts' },
+  '/admin/businesses': { title: 'Business Management', subtitle: 'Monitor, activate and manage business accounts' },
   '/admin/plans': { title: 'Subscription Plans', subtitle: 'Tiers, feature limits, pricing and archiving' },
-  '/admin/subscriptions': { title: 'Subscriptions', subtitle: 'Track active, trial and past due subscriptions' },
-  '/admin/payments': { title: 'Subscription Payments', subtitle: 'Platform recurring billing transactions & receipts' },
-  '/admin/coupons': { title: 'Promotional Coupons', subtitle: 'Discount codes, usage limits and promotional offers' },
-  '/admin/notifications': { title: 'Platform Alerts', subtitle: 'Failed charges, trial expiries and tenant updates' },
+  '/admin/subscriptions': { title: 'Subscriptions', subtitle: 'Track active, trial and expired subscriptions' },
+  '/admin/payments': { title: 'Payments & Transactions', subtitle: 'Platform recurring billing transactions & receipts' },
+  '/admin/coupons': { title: 'Coupons & Offers', subtitle: 'Discount codes, usage limits and promotional offers' },
+  '/admin/support': { title: 'Support & Complaints', subtitle: 'Merchant tickets, escalations and resolutions' },
+  '/admin/system-notifications': { title: 'System Notifications', subtitle: 'View and manage all platform notifications and system alerts' },
+  '/admin/reports': { title: 'Reports & Analytics', subtitle: 'Revenue trends, conversion funnels and churn insights' },
   '/admin/settings': { title: 'Platform Settings', subtitle: 'Global configurations, business profile and dunning' },
+  '/admin/profile': { title: 'My Profile', subtitle: 'Administrator account details and security settings' },
 };
 
-export const Header: React.FC = () => {
-  const { toggleMobileMenu, mobileMenuOpen, currentTenant, store } = useApp();
+export interface HeaderProps {
+  role?: UserRole;
+}
+
+export const Header: React.FC<HeaderProps> = ({ role }) => {
+  const { toggleMobileMenu, mobileMenuOpen, currentTenant, store, ownerSubscription } = useApp();
   const [searchValue, setSearchValue] = useState('');
 
   const location = useLocation();
+  const navigate = useNavigate();
 
   // Determine active interface
-  const activeRole: UserRole = location.pathname.startsWith('/admin')
-    ? 'platform_admin'
-    : 'business_owner';
+  const activeRole: UserRole =
+    role ||
+    (location.pathname.startsWith('/admin')
+      ? 'platform_admin'
+      : 'business_owner');
 
   // Find matching title
   const pageInfo = pageTitles[location.pathname] || {
@@ -75,6 +94,34 @@ export const Header: React.FC = () => {
 
   const badge = getInterfaceBadge();
   const BadgeIcon = badge.icon;
+
+  const getSubscriptionPill = () => {
+    const { state, trialDaysRemaining = 0, gracePeriodDaysRemaining = 4, expiryDate } = ownerSubscription;
+    if (state === 'suspended') {
+      return { label: 'Suspended', icon: ShieldAlert, cls: 'bg-red-50 text-red-700 border-red-200', path: '/subscription/suspended' };
+    }
+    if (state === 'trial_expired' || (state === 'trial' && trialDaysRemaining <= 0)) {
+      return { label: 'Trial Expired', icon: AlertCircle, cls: 'bg-rose-50 text-rose-700 border-rose-200', path: '/subscription/required' };
+    }
+    if (state === 'expired_restricted') {
+      return { label: 'Paid Expired', icon: AlertCircle, cls: 'bg-rose-50 text-rose-700 border-rose-200', path: '/subscription/required' };
+    }
+    if (state === 'grace_period') {
+      return { label: `Grace Period · ${gracePeriodDaysRemaining}d left`, icon: AlertTriangle, cls: 'bg-orange-50 text-orange-700 border-orange-200', path: '/subscription' };
+    }
+    if (state === 'trial') {
+      return { label: `Trial Active · ${trialDaysRemaining}d left`, icon: Sparkles, cls: 'bg-amber-50 text-amber-700 border-amber-200', path: '/subscription' };
+    }
+    return {
+      label: `Active Paid${expiryDate ? ` · Exp ${expiryDate}` : ''}`,
+      icon: CheckCircle2,
+      cls: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+      path: '/subscription',
+    };
+  };
+
+  const subPill = activeRole === 'business_owner' ? getSubscriptionPill() : null;
+  const SubIcon = subPill?.icon || Clock;
 
   return (
     <header className="h-16 bg-white border-b border-slate-200 flex items-center justify-between gap-3 px-4 lg:px-6 sticky top-0 z-20 shadow-2xs">
@@ -101,6 +148,19 @@ export const Header: React.FC = () => {
 
       {/* Center / Right controls */}
       <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+        {/* Subscription Status Indicator (Business Owner only) */}
+        {subPill && (
+          <button
+            type="button"
+            onClick={() => navigate(subPill.path)}
+            className={`hidden xl:inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] font-bold rounded-xl border shadow-sm transition-opacity hover:opacity-85 cursor-pointer ${subPill.cls}`}
+            title="View subscription status"
+          >
+            <SubIcon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span className="whitespace-nowrap">{subPill.label}</span>
+          </button>
+        )}
+
         {/* Context / Business Badge */}
         <div
           className={`flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1.5 text-xs font-semibold rounded-xl border shadow-2xs select-none ${badge.badgeStyle}`}
@@ -126,7 +186,7 @@ export const Header: React.FC = () => {
 
         {/* Notifications & Profile */}
         <NotificationBell />
-        <ProfilePopover />
+        <ProfilePopover role={activeRole} />
       </div>
     </header>
   );

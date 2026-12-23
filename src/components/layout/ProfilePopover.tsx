@@ -1,21 +1,30 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { useLocation } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import {
   ChevronDown, Building2, Phone, Mail, MapPin, ShieldCheck,
-  User, Store,
+  User, Store, LogOut,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import type { UserRole } from '../../types';
+import LogoutConfirmationModal from './LogoutConfirmationModal';
 
-export const ProfilePopover: React.FC = () => {
-  const { owner, store } = useApp();
+export interface ProfilePopoverProps {
+  role?: UserRole;
+}
+
+export const ProfilePopover: React.FC<ProfilePopoverProps> = ({ role }) => {
+  const { owner, store, adminLogout } = useApp();
   const [open, setOpen] = useState(false);
+  const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
   const popoverRef = useRef<HTMLDivElement>(null);
   const location = useLocation();
+  const navigate = useNavigate();
 
-  const activeRole: UserRole = location.pathname.startsWith('/admin')
-    ? 'platform_admin'
-    : 'business_owner';
+  const activeRole: UserRole =
+    role ||
+    (location.pathname.startsWith('/admin')
+      ? 'platform_admin'
+      : 'business_owner');
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
@@ -32,7 +41,7 @@ export const ProfilePopover: React.FC = () => {
       return {
         name: 'Super Admin',
         email: 'superadmin@billflow.in',
-        role: 'Platform Administrator',
+        role: 'Super Admin',
         initials: 'SA',
         bg: 'from-purple-600 to-indigo-700',
         badge: 'bg-purple-50 text-purple-700',
@@ -148,9 +157,46 @@ export const ProfilePopover: React.FC = () => {
                 </div>
               )}
             </div>
+            {/* Admin quick actions: My Profile & Logout */}
+            {activeRole === 'platform_admin' && (
+              <div className="pt-2.5 mt-2 border-t border-slate-100 space-y-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpen(false);
+                    navigate('/admin/profile');
+                  }}
+                  className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-slate-700 hover:bg-slate-100 hover:text-slate-900 transition-colors cursor-pointer"
+                >
+                  <User className="w-4 h-4 text-slate-500" aria-hidden="true" />
+                  <span>My Profile</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpen(false);
+                    setShowLogoutConfirm(true);
+                  }}
+                  className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                >
+                  <LogOut className="w-4 h-4 text-rose-500" aria-hidden="true" />
+                  <span>Logout</span>
+                </button>
+              </div>
+            )}
           </div>
         </div>
       )}
+
+      <LogoutConfirmationModal
+        isOpen={showLogoutConfirm}
+        onClose={() => setShowLogoutConfirm(false)}
+        onConfirm={() => {
+          setShowLogoutConfirm(false);
+          adminLogout();
+          navigate('/login', { replace: true });
+        }}
+      />
     </div>
   );
 };

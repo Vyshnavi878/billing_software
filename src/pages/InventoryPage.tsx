@@ -2,11 +2,11 @@ import React, { useState, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Search, Plus, Package, AlertTriangle, Layers, Edit2,
-  Trash2, Download, Eye, ChevronRight, TrendingUp, Filter,
-  CheckCircle2, XCircle, ArrowUpRight, ArrowDownRight, Tag,
-  History, DollarSign, Sparkles, X
+  Trash2, Download, Eye, ChevronRight,
+  CheckCircle2, XCircle, Tag, History, X, ArrowDownToLine, ArrowUpFromLine, Sliders,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { Modal, Button, Input, Select, Pagination } from '../components/ui';
 import ProductFormModal from '../components/inventory/ProductFormModal';
 import StockAdjustmentModal from '../components/inventory/StockAdjustmentModal';
 import type { Product } from '../types';
@@ -22,13 +22,58 @@ const fDate = (d: string) => {
 
 type ViewTab = 'all' | 'in_stock' | 'low_stock' | 'out_of_stock' | 'categories' | 'history';
 
+const getStockStatus = (p: Product): 'in_stock' | 'low_stock' | 'out_of_stock' => {
+  if (p.stock <= 0) return 'out_of_stock';
+  if (p.stock <= p.minStock) return 'low_stock';
+  return 'in_stock';
+};
+
+const getTodayIso = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+
 export const InventoryPage: React.FC = () => {
   const navigate = useNavigate();
-  const { products, stockMovements, addProduct, updateProduct, deleteProduct, adjustStock } = useApp();
+  const { products, stockMovements, addProduct, updateProduct, deleteProduct, adjustStock, store, owner } = useApp();
+
+  // Business isolation scope key
+  const activeBusinessId = useMemo(() => {
+    const raw = (store?.name || owner?.email || 'default-biz').toLowerCase().replace(/[^a-z0-9]+/g, '-');
+    return raw || 'default-biz';
+  }, [store?.name, owner?.email]);
+
+  // Physical products only (exclude services from inventory)
+  const physicalProducts = useMemo(
+    () =>
+      products.filter(
+        p => p.itemType !== 'service' && (!p.businessId || p.businessId === activeBusinessId || p.businessId === 'biz-1')
+      ),
+    [products, activeBusinessId]
+  );
 
   const [activeTab, setActiveTab] = useState<ViewTab>('all');
   const [search, setSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('all');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+
+  // Stock Movement Log filters
+  const [logProductFilter, setLogProductFilter] = useState('all');
+  const [logTypeFilter, setLogTypeFilter] = useState('all');
+  const [logFromDate, setLogFromDate] = useState('');
+  const [logToDate, setLogToDate] = useState('');
+
+  // Quick Stock In / Out / Physical Adjustment modals
+  const [showStockIn, setShowStockIn] = useState(false);
+  const [showStockOut, setShowStockOut] = useState(false);
+  const [showPhysicalAdjust, setShowPhysicalAdjust] = useState(false);
+  const [actionProdId, setActionProdId] = useState('');
+  const [actionQty, setActionQty] = useState('');
+  const [actionRef, setActionRef] = useState('');
+  const [actionReason, setActionReason] = useState('Damage');
+  const [actionDate, setActionDate] = useState(() => getTodayIso());
+  const [actionNotes, setActionNotes] = useState('');
 
   // Modals
   const [showProductModal, setShowProductModal] = useState(false);
@@ -42,88 +87,171 @@ export const InventoryPage: React.FC = () => {
     setTimeout(() => setToastMessage(null), 3000);
   };
 
-  // Categories list
+  // Dynamic Product Categories from active business (NO hardcoded categories, NO service categories)
   const existingCategories = useMemo(() => {
-    return Array.from(new Set(products.map(p => p.category))).sort();
-  }, [products]);
+    const map = new Map<string, string>();
+    try {
+      const raw = localStorage.getItem(`billflow_catalog_${activeBusinessId}_categories`);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          parsed.forEach((c: { name?: string }) => {
+            if (c?.name) map.set(c.name.toLowerCase(), c.name);
+          });
+        }
+      }
+    } catch {
+      // ignore storage parse error
+    }
+    physicalProducts.forEach(p => {
+      if (p.category && p.category !== 'Services' && !map.has(p.category.toLowerCase())) {
+        map.set(p.category.toLowerCase(), p.category);
+      }
+    });
+    return Array.from(map.values()).sort();
+  }, [physicalProducts, activeBusinessId]);
 
-  // Inventory KPI Overview metrics
-  const totalProducts = products.length;
-  const totalStockUnits = products.reduce((s, p) => s + p.stock, 0);
-  const lowStockCount = products.filter(p => p.status === 'low_stock').length;
-  const outOfStockCount = products.filter(p => p.status === 'out_of_stock').length;
-  const inStockCount = products.filter(p => p.status === 'in_stock').length;
-  const totalCostValuation = products.reduce((s, p) => s + (p.stock * p.costPrice), 0);
-  const totalRetailValuation = products.reduce((s, p) => s + (p.stock * p.price), 0);
+  // Inventory KPI Overview metrics (physical products only)
+  const totalProducts = physicalProducts.length;
+  const totalStockUnits = physicalProducts.reduce((s, p) => s + p.stock, 0);
+  const lowStockCount = physicalProducts.filter(p => getStockStatus(p) === 'low_stock').length;
+  const outOfStockCount = physicalProducts.filter(p => getStockStatus(p) === 'out_of_stock').length;
+  const inStockCount = physicalProducts.filter(p => getStockStatus(p) === 'in_stock').length;
+  const totalCostValuation = physicalProducts.reduce((s, p) => s + p.stock * p.costPrice, 0);
 
   // Filtered Products
   const filteredProducts = useMemo(() => {
-    return products.filter(p => {
-      // Tab filter
-      if (activeTab === 'in_stock' && p.status !== 'in_stock') return false;
-      if (activeTab === 'low_stock' && p.status !== 'low_stock') return false;
-      if (activeTab === 'out_of_stock' && p.status !== 'out_of_stock') return false;
-
-      // Category filter
+    return physicalProducts.filter(p => {
+      const st = getStockStatus(p);
+      if (activeTab === 'in_stock' && st !== 'in_stock') return false;
+      if (activeTab === 'low_stock' && st !== 'low_stock') return false;
+      if (activeTab === 'out_of_stock' && st !== 'out_of_stock') return false;
       if (selectedCategory !== 'all' && p.category !== selectedCategory) return false;
-
-      // Search filter
       const q = search.toLowerCase().trim();
       if (!q) return true;
       return (
         p.name.toLowerCase().includes(q) ||
         p.sku.toLowerCase().includes(q) ||
         p.category.toLowerCase().includes(q) ||
-        p.hsnCode.includes(q)
+        (p.hsnCode || '').includes(q)
       );
     });
-  }, [products, activeTab, selectedCategory, search]);
+  }, [physicalProducts, activeTab, selectedCategory, search]);
+
+  const paginatedProducts = useMemo(() => {
+    const start = (currentPage - 1) * pageSize;
+    return filteredProducts.slice(start, start + pageSize);
+  }, [filteredProducts, currentPage, pageSize]);
+
+  const filteredMovements = useMemo(() => {
+    return stockMovements.filter(m => {
+      if (logProductFilter !== 'all' && m.productId !== logProductFilter) return false;
+      if (logTypeFilter !== 'all' && m.type !== logTypeFilter) return false;
+      if (logFromDate && m.date.slice(0, 10) < logFromDate) return false;
+      if (logToDate && m.date.slice(0, 10) > logToDate) return false;
+      return true;
+    });
+  }, [stockMovements, logProductFilter, logTypeFilter, logFromDate, logToDate]);
 
   // Category breakdown summary
   const categoryStats = useMemo(() => {
     return existingCategories.map(cat => {
-      const catProducts = products.filter(p => p.category === cat);
+      const catProducts = physicalProducts.filter(p => p.category === cat);
       const totalUnits = catProducts.reduce((s, p) => s + p.stock, 0);
-      const costValue = catProducts.reduce((s, p) => s + (p.stock * p.costPrice), 0);
-      const retailValue = catProducts.reduce((s, p) => s + (p.stock * p.price), 0);
-      const lowStockInCat = catProducts.filter(p => p.status === 'low_stock' || p.status === 'out_of_stock').length;
-      return {
-        category: cat,
-        count: catProducts.length,
-        totalUnits,
-        costValue,
-        retailValue,
-        lowStockInCat,
-      };
+      const costValue = catProducts.reduce((s, p) => s + p.stock * p.costPrice, 0);
+      const retailValue = catProducts.reduce((s, p) => s + p.stock * p.price, 0);
+      const lowStockInCat = catProducts.filter(p => getStockStatus(p) !== 'in_stock').length;
+      return { category: cat, count: catProducts.length, totalUnits, costValue, retailValue, lowStockInCat };
     });
-  }, [products, existingCategories]);
+  }, [physicalProducts, existingCategories]);
 
   const handleExportCsv = () => {
-    const header = ['SKU', 'Product Name', 'Category', 'Unit', 'Purchase Price', 'Selling Price', 'Current Stock', 'Min Stock', 'GST Rate', 'Stock Status'];
-    const rows = products.map(p => [
-      p.sku,
+    const header = ['Product Name', 'SKU', 'Category', 'Purchase Price', 'Selling Price', 'Current Stock', 'Unit', 'GST Rate', 'Stock Status'];
+    const rows = filteredProducts.map(p => [
       `"${p.name}"`,
+      p.sku,
       `"${p.category}"`,
-      p.unit,
       p.costPrice,
       p.price,
       p.stock,
-      p.minStock,
+      p.unit,
       `${p.gstRate}%`,
-      p.status
+      getStockStatus(p),
     ]);
     const csvContent = 'data:text/csv;charset=utf-8,' + [header.join(','), ...rows.map(e => e.join(','))].join('\n');
     const encodedUri = encodeURI(csvContent);
     const link = document.createElement('a');
     link.setAttribute('href', encodedUri);
-    link.setAttribute('download', `inventory_${new Date().toISOString().slice(0, 10)}.csv`);
+    link.setAttribute('download', `inventory_${getTodayIso()}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
   };
 
+  const handleStockInSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const qty = Number(actionQty);
+    if (!actionProdId || !Number.isFinite(qty) || qty <= 0) return;
+    adjustStock(actionProdId, {
+      type: 'increase',
+      quantity: qty,
+      reason: actionRef.trim() ? `Stock In · Ref: ${actionRef.trim()}` : 'Stock In',
+      notes: [actionDate, actionNotes.trim()].filter(Boolean).join(' · '),
+    });
+    showToast(`Stock In recorded (+${qty})`);
+    setShowStockIn(false);
+    setActionQty('');
+    setActionRef('');
+    setActionNotes('');
+  };
+
+  const handleStockOutSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const prod = physicalProducts.find(p => p.id === actionProdId);
+    const qty = Number(actionQty);
+    if (!prod || !Number.isFinite(qty) || qty <= 0) return;
+    if (qty > prod.stock) {
+      showToast(`Cannot remove ${qty} ${prod.unit} — only ${prod.stock} in stock.`);
+      return;
+    }
+    adjustStock(prod.id, {
+      type: 'decrease',
+      quantity: qty,
+      reason: `Stock Out (${actionReason})`,
+      notes: actionNotes.trim() || undefined,
+    });
+    showToast(`Stock Out recorded (-${qty})`);
+    setShowStockOut(false);
+    setActionQty('');
+    setActionNotes('');
+  };
+
+  const handlePhysicalAdjustSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const prod = physicalProducts.find(p => p.id === actionProdId);
+    const actual = Number(actionQty);
+    if (!prod || actionQty === '' || !Number.isFinite(actual) || actual < 0) return;
+    const diff = actual - prod.stock;
+    if (diff === 0) {
+      showToast('Physical stock matches system stock.');
+      setShowPhysicalAdjust(false);
+      return;
+    }
+    adjustStock(prod.id, {
+      type: diff > 0 ? 'increase' : 'decrease',
+      quantity: Math.abs(diff),
+      reason: `Stock Adjustment (${actionReason.trim() || 'Physical count'})`,
+      notes: `System: ${prod.stock} -> Actual: ${actual}`,
+    });
+    showToast(`Adjusted stock for ${prod.name} (${diff > 0 ? '+' : ''}${diff})`);
+    setShowPhysicalAdjust(false);
+    setActionQty('');
+    setActionNotes('');
+  };
+
   const getStatusBadge = (p: Product) => {
-    switch (p.status) {
+    const st = getStockStatus(p);
+    switch (st) {
       case 'in_stock':
         return (
           <span className="badge badge-success inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider">
@@ -142,8 +270,6 @@ export const InventoryPage: React.FC = () => {
             <XCircle className="w-3 h-3" /> Out of Stock
           </span>
         );
-      default:
-        return null;
     }
   };
 
@@ -165,7 +291,46 @@ export const InventoryPage: React.FC = () => {
             Single-store stock control, product catalog, and real-time adjustments.
           </p>
         </div>
-        <div className="flex items-center gap-2.5 flex-wrap">
+        <div className="flex items-center gap-2 flex-wrap">
+          <button
+            onClick={() => {
+              setActionProdId(physicalProducts[0]?.id || '');
+              setActionQty('');
+              setActionRef('');
+              setActionNotes('');
+              setShowStockIn(true);
+            }}
+            className="btn-secondary text-xs py-2 px-3 gap-1.5 text-emerald-700 border-emerald-200 hover:bg-emerald-50"
+          >
+            <ArrowDownToLine className="w-3.5 h-3.5" />
+            Stock In
+          </button>
+          <button
+            onClick={() => {
+              setActionProdId(physicalProducts[0]?.id || '');
+              setActionQty('');
+              setActionReason('Damage');
+              setActionNotes('');
+              setShowStockOut(true);
+            }}
+            className="btn-secondary text-xs py-2 px-3 gap-1.5 text-rose-700 border-rose-200 hover:bg-rose-50"
+          >
+            <ArrowUpFromLine className="w-3.5 h-3.5" />
+            Stock Out
+          </button>
+          <button
+            onClick={() => {
+              setActionProdId(physicalProducts[0]?.id || '');
+              setActionQty('');
+              setActionReason('Physical stock count');
+              setActionNotes('');
+              setShowPhysicalAdjust(true);
+            }}
+            className="btn-secondary text-xs py-2 px-3 gap-1.5 text-indigo-700 border-indigo-200 hover:bg-indigo-50"
+          >
+            <Sliders className="w-3.5 h-3.5" />
+            Stock Adjustment
+          </button>
           <button
             onClick={handleExportCsv}
             className="btn-secondary text-xs py-2 px-3 gap-1.5"
@@ -173,17 +338,6 @@ export const InventoryPage: React.FC = () => {
           >
             <Download className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">Export CSV</span>
-          </button>
-          <button
-            id="add-product-btn"
-            onClick={() => {
-              setProductToEdit(null);
-              setShowProductModal(true);
-            }}
-            className="btn-primary shadow-md shadow-primary-600/25 px-4 sm:px-5 py-2 text-xs sm:text-sm"
-          >
-            <Plus className="w-4 h-4" />
-            Add Product
           </button>
         </div>
       </div>
@@ -334,12 +488,27 @@ export const InventoryPage: React.FC = () => {
       ) : activeTab === 'history' ? (
         /* ── STOCK MOVEMENT LOG VIEW ──────────────────────────────────── */
         <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden animate-fade-in">
-          <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+          <div className="px-5 py-4 border-b border-slate-100 flex flex-col md:flex-row md:items-center justify-between gap-3">
             <div className="flex items-center gap-2">
               <History className="w-4 h-4 text-indigo-600" />
               <h3 className="font-bold text-slate-900 text-sm">Store Stock Movements & Audit History</h3>
             </div>
-            <span className="text-xs text-slate-400">{stockMovements.length} total movement logs</span>
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <select value={logProductFilter} onChange={e => setLogProductFilter(e.target.value)} className="input-base py-1.5 text-xs">
+                <option value="all">All Products</option>
+                {physicalProducts.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+              </select>
+              <select value={logTypeFilter} onChange={e => setLogTypeFilter(e.target.value)} className="input-base py-1.5 text-xs">
+                <option value="all">All Types</option>
+                <option value="increase">Stock In / Adjustment (+)</option>
+                <option value="decrease">Stock Out / Adjustment (-)</option>
+                <option value="sale">Sale</option>
+                <option value="return">Reversal / Return</option>
+                <option value="initial">Initial</option>
+              </select>
+              <input type="date" value={logFromDate} onChange={e => setLogFromDate(e.target.value)} className="input-base py-1.5 text-xs" />
+              <input type="date" value={logToDate} min={logFromDate || undefined} onChange={e => setLogToDate(e.target.value)} className="input-base py-1.5 text-xs" />
+            </div>
           </div>
 
           <div className="overflow-x-auto">
@@ -352,10 +521,11 @@ export const InventoryPage: React.FC = () => {
                   <th className="text-center">Quantity Change</th>
                   <th className="text-center">Stock Progression</th>
                   <th>Reason / Reference</th>
+                  <th>User</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {stockMovements.map((m) => {
+                {filteredMovements.map((m) => {
                   const isPos = m.type === 'increase' || m.type === 'return' || m.type === 'initial';
                   return (
                     <tr key={m.id} className="hover:bg-slate-50/70">
@@ -398,9 +568,17 @@ export const InventoryPage: React.FC = () => {
                         )}
                         {m.notes && <p className="text-[11px] text-slate-400 italic">{m.notes}</p>}
                       </td>
+                      <td className="text-slate-500 whitespace-nowrap">{owner?.name || 'Owner'}</td>
                     </tr>
                   );
                 })}
+                {filteredMovements.length === 0 && (
+                  <tr>
+                    <td colSpan={7} className="text-center py-10 text-slate-400">
+                      No stock movement records match the selected filters.
+                    </td>
+                  </tr>
+                )}
               </tbody>
             </table>
           </div>
@@ -466,10 +644,9 @@ export const InventoryPage: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {filteredProducts.map((p) => {
-                    const isOut = p.stock === 0;
-                    const isLow = p.stock <= p.minStock && p.stock > 0;
-                    const deficit = isLow || isOut ? Math.max(0, p.minStock - p.stock) : 0;
+                  {paginatedProducts.map((p) => {
+                    const st = getStockStatus(p);
+                    const reorderQty = st === 'low_stock' || st === 'out_of_stock' ? Math.max(0, p.minStock - p.stock) : 0;
 
                     return (
                       <tr
@@ -519,9 +696,9 @@ export const InventoryPage: React.FC = () => {
                             <span className="font-mono font-black text-slate-900 text-sm">
                               {p.stock} <span className="text-[11px] font-normal text-slate-400">{p.unit}</span>
                             </span>
-                            {deficit > 0 && (
+                            {reorderQty > 0 && (
                               <p className="text-[10px] text-amber-700 font-semibold">
-                                Deficit: -{deficit} {p.unit}
+                                Reorder Required: {reorderQty} {p.unit}
                               </p>
                             )}
                           </div>
@@ -695,10 +872,94 @@ export const InventoryPage: React.FC = () => {
                   <p className="text-sm font-semibold text-slate-600">No products found</p>
                 </div>
               )}
+              {filteredProducts.length > 0 && (
+                <div className="px-4 py-3 border-t border-slate-100">
+                  <Pagination
+                    currentPage={currentPage}
+                    totalItems={filteredProducts.length}
+                    pageSize={pageSize}
+                    pageSizeOptions={[10, 25, 50, 100]}
+                    onPageChange={setCurrentPage}
+                    onPageSizeChange={size => {
+                      setPageSize(size);
+                      setCurrentPage(1);
+                    }}
+                    itemLabel="products"
+                  />
+                </div>
+              )}
             </div>
           </div>
         </div>
       )}
+
+      {/* Stock In Modal */}
+      <Modal
+        isOpen={showStockIn}
+        onClose={() => setShowStockIn(false)}
+        title="Stock In"
+        subtitle="Record incoming stock from a purchase or restock."
+        footer={<><Button variant="secondary" onClick={() => setShowStockIn(false)}>Cancel</Button><Button type="submit" form="stock-in-form">Confirm Stock In</Button></>}
+      >
+        <form id="stock-in-form" onSubmit={handleStockInSubmit} className="space-y-3">
+          <Select label="Product" value={actionProdId} onChange={e => setActionProdId(e.target.value)} options={physicalProducts.map(p => ({ label: `${p.name} (Stock: ${p.stock} ${p.unit})`, value: p.id }))} />
+          <div className="grid grid-cols-2 gap-3">
+            <Input label="Quantity" type="number" min="1" required value={actionQty} onChange={e => setActionQty(e.target.value)} />
+            <Input label="Date" type="date" value={actionDate} onChange={e => setActionDate(e.target.value)} />
+          </div>
+          <Input label="Purchase Reference / Supplier" value={actionRef} onChange={e => setActionRef(e.target.value)} placeholder="e.g. PO-2026-0142" />
+          <Input label="Notes (Optional)" value={actionNotes} onChange={e => setActionNotes(e.target.value)} />
+        </form>
+      </Modal>
+
+      {/* Stock Out Modal */}
+      <Modal
+        isOpen={showStockOut}
+        onClose={() => setShowStockOut(false)}
+        title="Stock Out"
+        subtitle="Deduct damaged, lost, or internally used stock."
+        footer={<><Button variant="secondary" onClick={() => setShowStockOut(false)}>Cancel</Button><Button type="submit" form="stock-out-form">Confirm Stock Out</Button></>}
+      >
+        <form id="stock-out-form" onSubmit={handleStockOutSubmit} className="space-y-3">
+          <Select label="Product" value={actionProdId} onChange={e => setActionProdId(e.target.value)} options={physicalProducts.map(p => ({ label: `${p.name} (Stock: ${p.stock} ${p.unit})`, value: p.id }))} />
+          <div className="grid grid-cols-2 gap-3">
+            <Input label="Quantity" type="number" min="1" required value={actionQty} onChange={e => setActionQty(e.target.value)} />
+            <Select label="Reason" value={actionReason} onChange={e => setActionReason(e.target.value)} options={['Damage', 'Loss', 'Internal Use', 'Other'].map(r => ({ label: r, value: r }))} />
+          </div>
+          <Input label="Notes (Optional)" value={actionNotes} onChange={e => setActionNotes(e.target.value)} />
+        </form>
+      </Modal>
+
+      {/* Physical Stock Adjustment Modal */}
+      <Modal
+        isOpen={showPhysicalAdjust}
+        onClose={() => setShowPhysicalAdjust(false)}
+        title="Stock Adjustment"
+        subtitle="Reconcile system stock against actual physical count."
+        footer={<><Button variant="secondary" onClick={() => setShowPhysicalAdjust(false)}>Cancel</Button><Button type="submit" form="stock-phys-form">Apply Adjustment</Button></>}
+      >
+        {(() => {
+          const sel = physicalProducts.find(p => p.id === actionProdId);
+          const diff = sel && actionQty !== '' ? Number(actionQty) - sel.stock : 0;
+          return (
+            <form id="stock-phys-form" onSubmit={handlePhysicalAdjustSubmit} className="space-y-3">
+              <Select label="Product" value={actionProdId} onChange={e => setActionProdId(e.target.value)} options={physicalProducts.map(p => ({ label: `${p.name} (System: ${p.stock} ${p.unit})`, value: p.id }))} />
+              {sel && (
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex justify-between text-xs">
+                  <span>Current System Stock: <strong>{sel.stock} {sel.unit}</strong></span>
+                  {actionQty !== '' && (
+                    <span className={diff >= 0 ? 'text-emerald-700 font-bold' : 'text-rose-600 font-bold'}>
+                      Difference: {diff >= 0 ? '+' : ''}{diff} {sel.unit}
+                    </span>
+                  )}
+                </div>
+              )}
+              <Input label="Actual Physical Stock" type="number" min="0" required value={actionQty} onChange={e => setActionQty(e.target.value)} />
+              <Input label="Adjustment Reason" required value={actionReason} onChange={e => setActionReason(e.target.value)} />
+            </form>
+          );
+        })()}
+      </Modal>
 
       {/* ── Product Form Modal (Add / Edit) ───────────────────────────── */}
       <ProductFormModal

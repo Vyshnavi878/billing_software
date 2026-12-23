@@ -15,7 +15,7 @@ const AppShell: React.FC = () => {
   return (
     <div className="flex h-screen bg-slate-50 overflow-hidden font-sans">
       {/* Desktop sidebar */}
-      <Sidebar />
+      <Sidebar role="business_owner" />
 
       {/* Main content area */}
       <div
@@ -23,7 +23,7 @@ const AppShell: React.FC = () => {
           lg:pl-64 ${sidebarCollapsed ? 'lg:pl-[68px]' : 'lg:pl-64'}`}
       >
         {/* Header */}
-        <Header />
+        <Header role="business_owner" />
 
         {/* Global Subscription Status & Warning Banner */}
         <SubscriptionStatusBanner />
@@ -38,7 +38,7 @@ const AppShell: React.FC = () => {
         </main>
 
         {/* Mobile navigation */}
-        <MobileNav />
+        <MobileNav role="business_owner" />
       </div>
 
       {/* Global Toast Notification */}

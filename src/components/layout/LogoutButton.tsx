@@ -24,12 +24,14 @@ export const LogoutButton: React.FC<LogoutButtonProps> = ({
     setShowModal(false);
     if (location.pathname.startsWith('/admin')) {
       adminLogout();
-      navigate('/admin/login');
+      navigate('/admin/login', { replace: true });
     } else {
       logout();
-      navigate('/login');
+      navigate('/login', { replace: true });
     }
   };
+
+  const isAdminPortal = location.pathname.startsWith('/admin');
 
   return (
     <>
@@ -58,7 +60,7 @@ export const LogoutButton: React.FC<LogoutButtonProps> = ({
         isOpen={showModal}
         onClose={() => setShowModal(false)}
         onConfirm={handleConfirmLogout}
-        ownerEmail={owner.email}
+        ownerEmail={isAdminPortal ? 'admin@billflow.in' : owner.email}
       />
     </>
   );

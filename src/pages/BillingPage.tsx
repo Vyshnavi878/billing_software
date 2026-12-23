@@ -3,11 +3,12 @@ import { useNavigate } from 'react-router-dom';
 import {
   Plus, Search, Download, Eye, Printer,
   FileText, Clock, CheckCircle2,
-  XCircle, Receipt, Ban
+  XCircle, Receipt, Ban, CreditCard
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import type { Invoice } from '../types';
 import InvoicePreviewModal from '../components/invoice/InvoicePreviewModal';
+import RecordPaymentModal from '../components/invoice/RecordPaymentModal';
 import type { TaxInvoiceData } from '../components/invoice/TaxInvoiceSheet';
 
 // ─── Utilities ────────────────────────────────────────────────────────────────
@@ -20,10 +21,11 @@ const fDate = (d: string) => {
   return isNaN(dt.getTime()) ? d : dt.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
 };
 
-type StatusFilter = 'all' | 'paid' | 'pending' | 'cancelled' | 'overdue' | 'draft';
+type StatusFilter = 'all' | 'paid' | 'partial' | 'pending' | 'cancelled' | 'overdue' | 'draft';
 
 const statusCfg: Record<string, { label: string; cls: string; icon: React.ReactNode }> = {
   paid:      { label: 'Paid',      cls: 'badge badge-success', icon: <CheckCircle2 className="w-3 h-3" /> },
+  partial:   { label: 'Partial',   cls: 'badge bg-blue-100 text-blue-700', icon: <CreditCard className="w-3 h-3" /> },
   pending:   { label: 'Pending',   cls: 'badge badge-warning', icon: <Clock className="w-3 h-3" /> },
   cancelled: { label: 'Cancelled', cls: 'badge bg-slate-200 text-slate-700', icon: <Ban className="w-3 h-3" /> },
   overdue:   { label: 'Overdue',   cls: 'badge badge-danger',  icon: <XCircle className="w-3 h-3" /> },
@@ -33,10 +35,11 @@ const statusCfg: Record<string, { label: string; cls: string; icon: React.ReactN
 // ─── BillingPage ─────────────────────────────────────────────────────────────
 export const BillingPage: React.FC = () => {
   const navigate = useNavigate();
-  const { invoices } = useApp();
+  const { invoices, recordPayment } = useApp();
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [previewData, setPreviewData] = useState<TaxInvoiceData | null>(null);
+  const [paymentInvoice, setPaymentInvoice] = useState<Invoice | null>(null);
 
   const filtered = invoices.filter(inv => {
     const q = search.toLowerCase().trim();
@@ -51,12 +54,13 @@ export const BillingPage: React.FC = () => {
 
   // Summary stats
   const totalRevenue = invoices.filter(i => i.status === 'paid').reduce((s, i) => s + i.total, 0);
-  const totalPending = invoices.filter(i => i.status === 'pending' || i.status === 'overdue').reduce((s, i) => s + i.balance, 0);
+  const totalPending = invoices.filter(i => i.status === 'pending' || i.status === 'partial' || i.status === 'overdue').reduce((s, i) => s + i.balance, 0);
   const overdueCount = invoices.filter(i => i.status === 'overdue').length;
 
   const counts: Record<StatusFilter, number> = {
     all:       invoices.length,
     paid:      invoices.filter(i => i.status === 'paid').length,
+    partial:   invoices.filter(i => i.status === 'partial').length,
     pending:   invoices.filter(i => i.status === 'pending').length,
     cancelled: invoices.filter(i => i.status === 'cancelled').length,
     overdue:   invoices.filter(i => i.status === 'overdue').length,
@@ -182,7 +186,7 @@ export const BillingPage: React.FC = () => {
         <div className="p-4 sm:p-5 border-b border-slate-100 flex flex-col md:flex-row md:items-center justify-between gap-4">
           {/* Status Filter Tabs */}
           <div className="flex items-center bg-slate-100/90 rounded-xl p-1 gap-1 overflow-x-auto scrollbar-none">
-            {(['all', 'paid', 'pending', 'cancelled', 'overdue', 'draft'] as StatusFilter[]).map((key) => (
+            {(['all', 'paid', 'partial', 'pending', 'overdue', 'draft', 'cancelled'] as StatusFilter[]).map((key) => (
               <button
                 key={key}
                 type="button"
@@ -246,7 +250,7 @@ export const BillingPage: React.FC = () => {
                   <tr
                     key={inv.id}
                     className="cursor-pointer hover:bg-slate-50/70 transition-colors"
-                    onClick={() => openPreview(inv)}
+                    onClick={() => navigate(`/invoices/${inv.id}`)}
                   >
                     <td>
                       <span className="font-mono text-xs font-bold text-primary-700 bg-primary-50 px-2.5 py-1 rounded-lg border border-primary-100">
@@ -288,6 +292,16 @@ export const BillingPage: React.FC = () => {
                     </td>
                     <td>
                       <div className="flex items-center justify-end gap-1.5 pr-2">
+                        {inv.balance > 0 && inv.status !== 'cancelled' && inv.status !== 'draft' && (
+                          <button
+                            type="button"
+                            onClick={(e) => { e.stopPropagation(); setPaymentInvoice(inv); }}
+                            className="w-8 h-8 flex items-center justify-center rounded-lg text-emerald-600 hover:bg-emerald-50 transition-colors"
+                            title="Record Payment"
+                          >
+                            <CreditCard className="w-4 h-4" />
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={(e) => { e.stopPropagation(); openPreview(inv); }}
@@ -400,6 +414,19 @@ export const BillingPage: React.FC = () => {
         onClose={() => setPreviewData(null)}
         invoiceData={previewData}
       />
+
+      {/* ── Record Payment Modal ───────────────────────────────────────── */}
+      {paymentInvoice && (
+        <RecordPaymentModal
+          isOpen={Boolean(paymentInvoice)}
+          onClose={() => setPaymentInvoice(null)}
+          invoice={paymentInvoice}
+          onRecordPayment={(paymentData) => {
+            recordPayment(paymentInvoice.id, paymentData);
+            setPaymentInvoice(null);
+          }}
+        />
+      )}
     </div>
   );
 };

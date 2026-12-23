@@ -4,6 +4,8 @@ import {
   LayoutDashboard, Receipt, FileText, Package, Users,
   CreditCard, TrendingDown, Calculator, BarChart3, Settings,
   X, Zap, ShieldCheck, Building2, User, Tag, Sparkles,
+  UserCog, LifeBuoy, Bell, FileCheck, ShoppingBag, Truck, ShoppingCart,
+  Landmark,
   type LucideIcon,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
@@ -22,23 +24,29 @@ interface MobileNavItem {
 const ownerBottomItems: MobileNavItem[] = [
   { id: 'dashboard', label: 'Dashboard', path: '/', icon: LayoutDashboard, exact: true },
   { id: 'billing', label: 'Billing', path: '/billing', icon: Receipt },
-  { id: 'invoices', label: 'Invoices', path: '/invoices', icon: FileText },
   { id: 'customers', label: 'Customers', path: '/customers', icon: Users },
   { id: 'inventory', label: 'Inventory', path: '/inventory', icon: Package },
 ];
 
 const ownerDrawerItems: MobileNavItem[] = [
   { id: 'dashboard', label: 'Dashboard', path: '/', icon: LayoutDashboard, exact: true },
-  { id: 'billing', label: 'Billing', path: '/billing', icon: Receipt },
-  { id: 'invoices', label: 'Invoices', path: '/invoices', icon: FileText },
-  { id: 'inventory', label: 'Inventory', path: '/inventory', icon: Package },
+  { id: 'billing', label: 'Sales & Billing', path: '/billing', icon: Receipt },
+  { id: 'quotations', label: 'Quotations', path: '/quotations', icon: FileCheck },
+  { id: 'products', label: 'Products & Services', path: '/products', icon: ShoppingBag },
+  { id: 'inventory', label: 'Inventory Management', path: '/inventory', icon: Package },
   { id: 'customers', label: 'Customers', path: '/customers', icon: Users },
-  { id: 'payments', label: 'Payments', path: '/payments', icon: CreditCard },
+  { id: 'suppliers', label: 'Suppliers', path: '/suppliers', icon: Truck },
+  { id: 'purchases', label: 'Purchase Management', path: '/purchases', icon: ShoppingCart },
+  { id: 'payments', label: 'Payments & Transactions', path: '/payments', icon: CreditCard },
   { id: 'expenses', label: 'Expenses', path: '/expenses', icon: TrendingDown },
-  { id: 'gst', label: 'GST', path: '/gst', icon: Calculator },
-  { id: 'reports', label: 'Reports', path: '/reports', icon: BarChart3 },
-  { id: 'subscription', label: 'Subscription', path: '/subscription', icon: Sparkles },
-  { id: 'settings', label: 'Settings', path: '/settings', icon: Settings },
+  { id: 'banking', label: 'Banking & Cash', path: '/banking', icon: Landmark },
+  { id: 'gst', label: 'GST & Tax', path: '/gst', icon: Calculator },
+  { id: 'reports', label: 'Reports & Analytics', path: '/reports', icon: BarChart3 },
+  { id: 'staff', label: 'Staff Management', path: '/staff', icon: UserCog },
+  { id: 'notifications', label: 'Notifications', path: '/notifications', icon: Bell },
+  { id: 'subscription', label: 'Subscription & Plans', path: '/subscription', icon: Sparkles },
+  { id: 'settings', label: 'Business Settings', path: '/settings', icon: Settings },
+  { id: 'profile', label: 'My Profile', path: '/profile', icon: User },
 ];
 
 // Platform Admin items
@@ -52,21 +60,32 @@ const adminBottomItems: MobileNavItem[] = [
 
 const adminDrawerItems: MobileNavItem[] = [
   { id: 'admin-dash', label: 'Dashboard', path: '/admin/dashboard', icon: LayoutDashboard },
-  { id: 'admin-biz', label: 'Businesses', path: '/admin/businesses', icon: Building2 },
-  { id: 'admin-plans', label: 'Plans', path: '/admin/plans', icon: Package },
+  { id: 'admin-biz', label: 'Business Management', path: '/admin/businesses', icon: Building2 },
+  { id: 'admin-plans', label: 'Subscription Plans', path: '/admin/plans', icon: Package },
   { id: 'admin-subs', label: 'Subscriptions', path: '/admin/subscriptions', icon: CreditCard },
-  { id: 'admin-payments', label: 'Payments', path: '/admin/payments', icon: Receipt },
-  { id: 'admin-coupons', label: 'Coupons', path: '/admin/coupons', icon: Tag },
-  { id: 'admin-settings', label: 'Settings', path: '/admin/settings', icon: Settings },
+  { id: 'admin-payments', label: 'Payments & Transactions', path: '/admin/payments', icon: Receipt },
+  { id: 'admin-coupons', label: 'Coupons & Offers', path: '/admin/coupons', icon: Tag },
+  { id: 'admin-support', label: 'Support & Complaints', path: '/admin/support', icon: LifeBuoy },
+  { id: 'admin-reports', label: 'Reports & Analytics', path: '/admin/reports', icon: BarChart3 },
+  { id: 'admin-settings', label: 'Platform Settings', path: '/admin/settings', icon: Settings },
 ];
 
-export const MobileNav: React.FC = () => {
-  const { mobileMenuOpen, closeMobileMenu, store, currentRole } = useApp();
-  const location = useLocation();
+export interface MobileNavProps {
+  role?: UserRole;
+}
 
-  const activeRole: UserRole = location.pathname.startsWith('/admin')
-    ? 'platform_admin'
-    : currentRole || 'business_owner';
+export const MobileNav: React.FC<MobileNavProps> = ({ role }) => {
+  const { mobileMenuOpen, closeMobileMenu, store, currentRole, staffSubRole } = useApp();
+  const location = useLocation();
+  const cashierAllowedIds = new Set([
+    'dashboard', 'billing', 'customers', 'payments', 'notifications', 'profile',
+  ]);
+
+  const activeRole: UserRole =
+    role ||
+    (location.pathname.startsWith('/admin')
+      ? 'platform_admin'
+      : currentRole || 'business_owner');
 
   // Close drawer on route change
   useEffect(() => {
@@ -92,6 +111,9 @@ export const MobileNav: React.FC = () => {
 
   const getDrawerItems = () => {
     if (activeRole === 'platform_admin') return adminDrawerItems;
+    if (staffSubRole === 'cashier') {
+      return ownerDrawerItems.filter(item => cashierAllowedIds.has(item.id));
+    }
     return ownerDrawerItems;
   };
 

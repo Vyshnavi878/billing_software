@@ -2,7 +2,7 @@ import React, { createContext, useContext, useState, useCallback } from 'react';
 import type {
   Owner, Store, Invoice, Product, Customer, Payment, Expense,
   StockMovement, InvoiceSettings, PaymentMethodConfig, GSTSettings, Notification,
-  UserRole, Tenant, SubscriptionPlan, TenantSubscription, AuditLog, TenantStatus,
+  UserRole, Tenant, TenantPlan, SubscriptionPlan, TenantSubscription, AuditLog, TenantStatus,
   AdminSubscriptionPayment, AdminCoupon, AdminNotification, AdminPlatformSettings,
   OwnerSubscriptionState, OwnerSubscriptionDetails,
 } from '../types';
@@ -12,6 +12,9 @@ import {
   mockTenants, mockSubscriptionPlans, mockTenantSubscriptions, mockAuditLogs,
   mockAdminSubscriptionPayments, mockAdminCoupons, mockAdminNotifications, mockAdminPlatformSettings,
 } from '../data/mockData';
+import type { DemoAccount } from '../data/demoAuthAccounts';
+import { generateNextBusinessId } from '../utils/businessId';
+import { generateNextTransactionId } from '../utils/transactionId';
 
 export interface ToastNotification {
   id: string;
@@ -19,19 +22,55 @@ export interface ToastNotification {
   type: 'success' | 'error' | 'info' | 'warning';
 }
 
+export interface AdminRegisterBusinessInput {
+  businessName: string;
+  businessType: string;
+  businessPhone: string;
+  businessEmail?: string;
+  city: string;
+  address?: string;
+  ownerName: string;
+  ownerEmail: string;
+  ownerPhone: string;
+  plan: TenantPlan;
+  planId: string;
+  planName: string;
+  durationLabel: string;
+  durationMonths: number;
+  price: number;
+  startDate: string;
+  endDate: string;
+  enableFreeTrial: boolean;
+}
+
+export interface AdminRegisterBusinessResult {
+  success: boolean;
+  error?: string;
+  tenant?: Tenant;
+  activationLink?: string;
+}
+
 interface AppContextType {
   // Multi-tenant & Role
   currentRole: UserRole;
+  staffSubRole: 'owner' | 'cashier' | null;
   setRole: (role: UserRole) => void;
+  completeDemoLogin: (account: DemoAccount) => void;
   tenants: Tenant[];
   currentTenant: Tenant;
   setCurrentTenant: (tenant: Tenant) => void;
   updateTenantStatus: (id: string, status: TenantStatus) => void;
+  registerAdminBusiness: (input: AdminRegisterBusinessInput) => Promise<AdminRegisterBusinessResult>;
   subscriptionPlans: SubscriptionPlan[];
   addSubscriptionPlan: (plan: Omit<SubscriptionPlan, 'id'>) => void;
   updateSubscriptionPlan: (plan: SubscriptionPlan) => void;
   archiveSubscriptionPlan: (id: string) => void;
   tenantSubscriptions: TenantSubscription[];
+  updateTenantSubscription: (id: string, patch: Partial<TenantSubscription>) => void;
+  cancelTenantSubscription: (
+    id: string,
+    options: { mode: 'immediate' | 'period_end'; reason?: string }
+  ) => void;
   auditLogs: AuditLog[];
   addAuditLog: (entry: Omit<AuditLog, 'id' | 'timestamp'>) => void;
 
@@ -47,7 +86,10 @@ interface AppContextType {
   adminNotifications: AdminNotification[];
   unreadAdminNotificationsCount: number;
   markAdminNotificationRead: (id: string) => void;
+  markAdminNotificationUnread: (id: string) => void;
+  markAllAdminNotificationsRead: () => void;
   deleteAdminNotification: (id: string) => void;
+  deleteAdminNotificationsBulk: (ids: string[]) => void;
   adminSettings: AdminPlatformSettings;
   updateAdminSettings: (data: Partial<AdminPlatformSettings>) => void;
 
@@ -129,13 +171,52 @@ interface AppContextType {
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
 
+const DEMO_ADMIN_EMAILS = ['admin@billflow.demo', 'admin@billflow.in', 'superadmin@billflow.in'];
+
+const isDemoAdminEmail = (email: string): boolean => {
+  return DEMO_ADMIN_EMAILS.includes(email.trim().toLowerCase());
+};
+
+const getInitialAuthState = (): {
+  isAuthenticated: boolean;
+  isAdminAuthenticated: boolean;
+  currentRole: UserRole;
+} => {
+  const savedRole = localStorage.getItem('billing_active_role') as UserRole | null;
+  const savedOwnerAuth = localStorage.getItem('billing_auth') === 'true';
+  const savedAdminAuth = localStorage.getItem('billing_admin_auth') === 'true';
+
+  if (savedAdminAuth && (!savedOwnerAuth || savedRole === 'platform_admin')) {
+    return {
+      isAuthenticated: false,
+      isAdminAuthenticated: true,
+      currentRole: 'platform_admin',
+    };
+  }
+
+  if (savedOwnerAuth) {
+    return {
+      isAuthenticated: true,
+      isAdminAuthenticated: false,
+      currentRole: 'business_owner',
+    };
+  }
+
+  return {
+    isAuthenticated: false,
+    isAdminAuthenticated: false,
+    currentRole: 'business_owner',
+  };
+};
+
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const initialAuth = getInitialAuthState();
+
   // Multi-tenant & Role state
-  const [currentRole, setCurrentRoleState] = useState<UserRole>(() => {
-    const saved = localStorage.getItem('billing_active_role') as UserRole | null;
-    return saved && ['platform_admin', 'business_owner', 'shop_customer'].includes(saved)
-      ? saved
-      : 'business_owner';
+  const [currentRole, setCurrentRoleState] = useState<UserRole>(initialAuth.currentRole);
+  const [staffSubRole, setStaffSubRole] = useState<'owner' | 'cashier' | null>(() => {
+    const saved = localStorage.getItem('billing_staff_subrole');
+    return saved === 'cashier' || saved === 'owner' ? saved : null;
   });
 
   const [tenants, setTenants] = useState<Tenant[]>(mockTenants);
@@ -145,17 +226,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>(mockAuditLogs);
 
   // Platform Admin Auth & States
-  const [isAdminAuthenticated, setIsAdminAuthenticated] = useState<boolean>(() => {
-    return localStorage.getItem('billing_admin_auth') !== 'false';
-  });
+  const [isAdminAuthenticated, setIsAdminAuthenticated] = useState<boolean>(initialAuth.isAdminAuthenticated);
   const [adminSubscriptionPayments, setAdminSubscriptionPayments] = useState<AdminSubscriptionPayment[]>(mockAdminSubscriptionPayments);
   const [adminCoupons, setAdminCoupons] = useState<AdminCoupon[]>(mockAdminCoupons);
   const [adminNotifications, setAdminNotifications] = useState<AdminNotification[]>(mockAdminNotifications);
   const [adminSettings, setAdminSettings] = useState<AdminPlatformSettings>(mockAdminPlatformSettings);
 
-  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => {
-    return localStorage.getItem('billing_auth') !== 'false';
-  });
+  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(initialAuth.isAuthenticated);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [invoices, setInvoices] = useState<Invoice[]>(mockInvoices);
@@ -438,6 +515,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     localStorage.setItem('billing_mock_sub_state', 'trial');
     localStorage.setItem('billing_mock_sub_details', JSON.stringify(newSub));
     localStorage.setItem('billing_business_registered', 'true');
+    localStorage.setItem('billing_auth', 'true');
+    localStorage.setItem('billing_admin_auth', 'false');
+    localStorage.setItem('billing_active_role', 'business_owner');
+    setIsAuthenticated(true);
+    setIsAdminAuthenticated(false);
+    setCurrentRoleState('business_owner');
 
     setOwner(prev => ({
       ...prev,
@@ -451,7 +534,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       name: data.businessName,
     }));
 
-    const newTenantId = `tenant-${Date.now()}`;
+    const newTenantId = generateNextBusinessId(tenants.map(t => t.id));
     const newTenant: Tenant = {
       id: newTenantId,
       name: data.businessName,
@@ -478,7 +561,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setTenants(prev => [newTenant, ...prev.filter(t => t.id !== newTenantId)]);
     setCurrentTenantState(newTenant);
     showToast('14-Day Free Trial assigned automatically! No payment required.', 'success');
-  }, [showToast]);
+  }, [tenants, showToast]);
 
   // Process Mock Checkout Payment (Success, Failure, Cancelled)
   const processMockPayment = useCallback(async (params: {
@@ -517,7 +600,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       localStorage.setItem('billing_mock_sub_details', JSON.stringify(updatedSub));
 
       const newPayment: AdminSubscriptionPayment = {
-        id: `pay-${Date.now()}`,
+        id: generateNextTransactionId(adminSubscriptionPayments.map(p => p.id)),
         reference: ref,
         tenantId: currentTenant.id,
         tenantName: currentTenant.name,
@@ -532,6 +615,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       setAdminSubscriptionPayments(prev => [newPayment, ...prev]);
 
+      setAdminNotifications(prev => [
+        {
+          id: `an-${Date.now()}`,
+          type: 'system',
+          title: 'Payment Received',
+          message: `Received ₹${finalPrice.toLocaleString('en-IN')} from ${currentTenant.name} for ${targetPlan.name}.`,
+          timestamp: 'Just now',
+          read: false,
+          severity: 'success',
+          actionLink: '/admin/payments',
+          targetBusiness: currentTenant.name,
+        },
+        ...prev,
+      ]);
+
       setTenants(prev => prev.map(t => t.id === currentTenant.id ? {
         ...t,
         status: 'active',
@@ -545,7 +643,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return { success: true, reference: ref, message: 'Subscription successfully activated.' };
     } else if (params.simulateOutcome === 'failure') {
       const failedPayment: AdminSubscriptionPayment = {
-        id: `pay-${Date.now()}`,
+        id: generateNextTransactionId(adminSubscriptionPayments.map(p => p.id)),
         reference: ref,
         tenantId: currentTenant.id,
         tenantName: currentTenant.name,
@@ -560,6 +658,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       };
 
       setAdminSubscriptionPayments(prev => [failedPayment, ...prev]);
+      setAdminNotifications(prev => [
+        {
+          id: `an-${Date.now()}`,
+          type: 'payment_failed',
+          title: 'Recurring Payment Failed',
+          message: `Payment of ₹${finalPrice.toLocaleString('en-IN')} for ${currentTenant.name} failed.`,
+          timestamp: 'Just now',
+          read: false,
+          severity: 'error',
+          actionLink: '/admin/payments',
+          targetBusiness: currentTenant.name,
+        },
+        ...prev,
+      ]);
       showToast('Payment declined: Simulated payment failure. Subscription was not activated.', 'error');
       return {
         success: false,
@@ -574,7 +686,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         message: 'Payment was cancelled. Subscription remains unactivated.',
       };
     }
-  }, [subscriptionPlans, ownerSubscription, currentTenant, showToast]);
+  }, [subscriptionPlans, ownerSubscription, currentTenant, adminSubscriptionPayments, showToast]);
 
   const setRole = useCallback((newRole: UserRole) => {
     setCurrentRoleState(newRole);
@@ -598,9 +710,168 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [showToast]);
 
   const updateTenantStatus = useCallback((id: string, status: TenantStatus) => {
+    const target = tenants.find(t => t.id === id);
     setTenants(prev => prev.map(t => (t.id === id ? { ...t, status } : t)));
+    if (status === 'suspended' && target) {
+      setAdminNotifications(prev => [
+        {
+          id: `an-${Date.now()}`,
+          type: 'system',
+          title: 'Account Suspended',
+          message: `${target.name} has been suspended by Admin.`,
+          timestamp: 'Just now',
+          read: false,
+          severity: 'warning',
+          actionLink: `/admin/businesses/${id}`,
+          targetBusiness: target.name,
+        },
+        ...prev,
+      ]);
+    }
     showToast(`Tenant status updated to ${status}`);
-  }, [showToast]);
+  }, [tenants, showToast]);
+
+  const registerAdminBusiness = useCallback(async (
+    input: AdminRegisterBusinessInput
+  ): Promise<AdminRegisterBusinessResult> => {
+    await new Promise(resolve => setTimeout(resolve, 600));
+
+    const cleanBusinessName = input.businessName.trim();
+    const cleanOwnerEmail = input.ownerEmail.trim().toLowerCase();
+
+    const duplicateBusiness = tenants.some(
+      t => t.name.trim().toLowerCase() === cleanBusinessName.toLowerCase()
+    );
+    if (duplicateBusiness) {
+      return {
+        success: false,
+        error: `A business named "${cleanBusinessName}" is already registered.`,
+      };
+    }
+
+    const duplicateOwner = tenants.some(
+      t => t.ownerEmail.trim().toLowerCase() === cleanOwnerEmail
+    );
+    if (duplicateOwner) {
+      return {
+        success: false,
+        error: `An owner account with email "${input.ownerEmail.trim()}" already exists.`,
+      };
+    }
+
+    const now = new Date();
+    const todayStr = input.startDate || now.toISOString().split('T')[0];
+    const expiryDate =
+      input.endDate ||
+      (input.enableFreeTrial
+        ? new Date(now.getTime() + 14 * 86400000).toISOString().split('T')[0]
+        : (() => {
+            const d = new Date(todayStr + 'T00:00:00');
+            d.setMonth(d.getMonth() + (input.durationMonths || 1));
+            return d.toISOString().split('T')[0];
+          })());
+    const slug = cleanBusinessName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'store';
+    const tenantId = generateNextBusinessId(tenants.map(t => t.id));
+    const resolvedPlanName = input.enableFreeTrial ? '14-Day Free Trial' : input.planName;
+    const resolvedDurationLabel = input.enableFreeTrial ? '14 Days' : input.durationLabel;
+    const resolvedPrice = input.enableFreeTrial ? 0 : input.price;
+    const mrr = input.enableFreeTrial
+      ? 0
+      : Math.round(input.price / Math.max(1, input.durationMonths || 1));
+    const billingInterval: 'monthly' | 'yearly' =
+      !input.enableFreeTrial && (input.durationMonths || 1) >= 12 ? 'yearly' : 'monthly';
+
+    const newTenant: Tenant = {
+      id: tenantId,
+      name: cleanBusinessName,
+      slug,
+      domain: `${slug}.billflow.in`,
+      plan: input.plan,
+      status: input.enableFreeTrial ? 'trial' : 'active',
+      ownerName: input.ownerName.trim(),
+      ownerEmail: input.ownerEmail.trim(),
+      ownerPhone: input.ownerPhone.trim(),
+      mrr,
+      currency: 'INR',
+      customerCount: 0,
+      invoiceCount: 0,
+      createdAt: todayStr,
+      renewalDate: expiryDate,
+      trialStartDate: input.enableFreeTrial ? todayStr : undefined,
+      trialExpiryDate: input.enableFreeTrial ? expiryDate : undefined,
+      trialDaysRemaining: input.enableFreeTrial ? 14 : 0,
+      paymentStatus: input.enableFreeTrial ? 'trial' : 'paid',
+      location: input.city.trim(),
+    };
+
+    const newSubscription: TenantSubscription = {
+      id: `sub-${Date.now()}`,
+      tenantId,
+      tenantName: cleanBusinessName,
+      planId: input.enableFreeTrial ? 'plan-trial' : input.planId,
+      planName: input.enableFreeTrial
+        ? '14-Day Free Trial'
+        : `${resolvedPlanName} (${resolvedDurationLabel})`,
+      amount: resolvedPrice,
+      interval: billingInterval,
+      durationLabel: resolvedDurationLabel,
+      durationMonths: input.enableFreeTrial ? 0 : input.durationMonths,
+      status: input.enableFreeTrial ? 'trial' : 'active',
+      startDate: todayStr,
+      renewalDate: expiryDate,
+      expiryDate,
+      autoRenew: !input.enableFreeTrial,
+    };
+
+    const token =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID().replace(/-/g, '')
+        : `${Date.now()}${Math.random().toString(36).slice(2, 12)}`;
+    const activationLink = `${window.location.origin}/reset-password?invite=${token}`;
+
+    setTenants(prev => [newTenant, ...prev]);
+    setTenantSubscriptions(prev => [newSubscription, ...prev]);
+    setAdminNotifications(prev => [
+      {
+        id: `an-${Date.now()}`,
+        type: 'new_business',
+        title: 'New Business Registered',
+        message: input.enableFreeTrial
+          ? `${cleanBusinessName} registered with a 14-Day Free Trial.`
+          : `${cleanBusinessName} registered on ${resolvedPlanName} (${resolvedDurationLabel}).`,
+        timestamp: 'Just now',
+        read: false,
+        severity: 'info',
+        actionLink: `/admin/businesses/${tenantId}`,
+        targetBusiness: cleanBusinessName,
+      },
+      ...prev,
+    ]);
+    setAuditLogs(prev => [
+      {
+        id: `audit-${Date.now()}`,
+        tenantId,
+        tenantName: cleanBusinessName,
+        actor: 'Super Admin',
+        role: 'platform_admin',
+        action: 'Business Registered',
+        details: input.enableFreeTrial
+          ? `Registered ${cleanBusinessName} (${input.businessType}) with 14-Day Free Trial (${todayStr} to ${expiryDate}). Owner invite link generated.`
+          : `Registered ${cleanBusinessName} (${input.businessType}) on ${resolvedPlanName} – ${resolvedDurationLabel} – ₹${resolvedPrice.toLocaleString('en-IN')} (${todayStr} to ${expiryDate}). Owner invite link generated.`,
+        ipAddress: '10.0.0.1',
+        timestamp: now.toISOString().replace('T', ' ').slice(0, 19),
+        status: 'success',
+      },
+      ...prev,
+    ]);
+
+    showToast(
+      `Business "${cleanBusinessName}" registered! Owner activation invite generated.`,
+      'success'
+    );
+
+    return { success: true, tenant: newTenant, activationLink };
+  }, [tenants, showToast]);
 
   const addAuditLog = useCallback((entry: Omit<AuditLog, 'id' | 'timestamp'>) => {
     const newLog: AuditLog = {
@@ -611,12 +882,113 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setAuditLogs(prev => [newLog, ...prev]);
   }, []);
 
+  const updateTenantSubscription = useCallback((id: string, patch: Partial<TenantSubscription>) => {
+    setTenantSubscriptions(prev => prev.map(s => (s.id === id ? { ...s, ...patch } : s)));
+  }, []);
+
+  const cancelTenantSubscription = useCallback((
+    id: string,
+    options: { mode: 'immediate' | 'period_end'; reason?: string }
+  ) => {
+    const target = tenantSubscriptions.find(s => s.id === id);
+    if (!target) return;
+
+    const now = new Date();
+    const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const yesterday = new Date(now);
+    yesterday.setDate(yesterday.getDate() - 1);
+    const yesterdayIso = `${yesterday.getFullYear()}-${String(yesterday.getMonth() + 1).padStart(2, '0')}-${String(yesterday.getDate()).padStart(2, '0')}`;
+    const cleanReason = options.reason?.trim() || undefined;
+    const periodEndDate = target.expiryDate || target.renewalDate;
+
+    setTenantSubscriptions(prev =>
+      prev.map(s => {
+        if (s.id !== id) return s;
+        return {
+          ...s,
+          autoRenew: false,
+          cancellationMode: options.mode,
+          cancelledAt: todayIso,
+          cancellationReason: cleanReason,
+          status: options.mode === 'immediate' ? 'cancelled' : s.status,
+        };
+      })
+    );
+
+    if (options.mode === 'immediate') {
+      setTenants(prev =>
+        prev.map(t => (t.id === target.tenantId ? { ...t, status: 'cancelled' } : t))
+      );
+    }
+
+    if (currentTenant.id === target.tenantId) {
+      setOwnerSubscription(prev => {
+        const updated: OwnerSubscriptionDetails = {
+          ...prev,
+          state: 'cancelled',
+          paidThroughDate: options.mode === 'immediate' ? yesterdayIso : (periodEndDate || prev.paidThroughDate),
+          expiryDate: options.mode === 'immediate' ? yesterdayIso : (periodEndDate || prev.expiryDate),
+        };
+        localStorage.setItem('billing_mock_sub_state', 'cancelled');
+        localStorage.setItem('billing_mock_sub_details', JSON.stringify(updated));
+        return updated;
+      });
+    }
+
+    addAuditLog({
+      tenantId: target.tenantId,
+      tenantName: target.tenantName,
+      actor: 'Super Admin',
+      role: 'platform_admin',
+      action:
+        options.mode === 'immediate'
+          ? 'Subscription Cancelled Immediately'
+          : 'Subscription Cancelled at Period End',
+      details:
+        options.mode === 'immediate'
+          ? `Cancelled ${target.planName} immediately on ${todayIso}.${cleanReason ? ` Reason: ${cleanReason}` : ''}`
+          : `Scheduled cancellation of ${target.planName} at end of paid period (${periodEndDate}).${cleanReason ? ` Reason: ${cleanReason}` : ''}`,
+      ipAddress: '10.0.0.1',
+      status: 'warning',
+    });
+
+    setAdminNotifications(prev => [
+      {
+        id: `an-${Date.now()}`,
+        type: 'subscription_cancelled',
+        title: 'Subscription Cancelled',
+        message:
+          options.mode === 'immediate'
+            ? `${target.tenantName} subscription was cancelled immediately.`
+            : `${target.tenantName} scheduled to cancel on ${periodEndDate}.`,
+        timestamp: 'Just now',
+        read: false,
+        severity: 'warning',
+        actionLink: '/admin/subscriptions',
+        targetBusiness: target.tenantName,
+      },
+      ...prev,
+    ]);
+
+    showToast(
+      options.mode === 'immediate'
+        ? `${target.tenantName} subscription cancelled immediately.`
+        : `${target.tenantName} will stay active until ${periodEndDate}, then cancel.`,
+      'info'
+    );
+  }, [tenantSubscriptions, currentTenant.id, addAuditLog, showToast]);
+
   // Platform Admin Handlers
   const adminLogin = useCallback(async (email: string, password: string): Promise<boolean> => {
     await new Promise(r => setTimeout(r, 600));
-    if (email && password.length >= 5) {
+    if (isDemoAdminEmail(email) && password.length >= 5) {
       localStorage.setItem('billing_admin_auth', 'true');
+      localStorage.setItem('billing_auth', 'false');
+      localStorage.setItem('billing_active_role', 'platform_admin');
       setIsAdminAuthenticated(true);
+      setIsAuthenticated(false);
+      setCurrentRoleState('platform_admin');
+      setMobileMenuOpen(false);
       return true;
     }
     return false;
@@ -624,7 +996,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const adminLogout = useCallback(() => {
     localStorage.setItem('billing_admin_auth', 'false');
+    localStorage.setItem('billing_auth', 'false');
+    localStorage.removeItem('billing_active_role');
+    localStorage.removeItem('billing_staff_subrole');
+    sessionStorage.removeItem('billing_pending_admin_mfa');
     setIsAdminAuthenticated(false);
+    setIsAuthenticated(false);
+    setCurrentRoleState('business_owner');
+    setStaffSubRole(null);
+    setMobileMenuOpen(false);
   }, []);
 
   const addSubscriptionPlan = useCallback((newPlanData: Omit<SubscriptionPlan, 'id'>) => {
@@ -654,27 +1034,38 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ...couponData,
       id: `cp-${Date.now()}`,
       usedCount: 0,
-      status: 'active',
+      status: couponData.status || 'active',
     };
     setAdminCoupons(prev => [newCoupon, ...prev]);
-    showToast(`Coupon "${newCoupon.code}" created`);
+    showToast(`Coupon "${newCoupon.code}" created`, 'success');
   }, [showToast]);
 
   const updateCoupon = useCallback((updated: AdminCoupon) => {
     setAdminCoupons(prev => prev.map(c => (c.id === updated.id ? updated : c)));
-    showToast(`Coupon "${updated.code}" updated`);
+    showToast(`Coupon "${updated.code}" updated`, 'success');
   }, [showToast]);
 
   const toggleCouponStatus = useCallback((id: string) => {
-    setAdminCoupons(prev =>
-      prev.map(c => {
-        if (c.id !== id) return c;
-        const next = c.status === 'active' ? 'inactive' : 'active';
-        return { ...c, status: next };
-      })
-    );
-    showToast('Coupon status updated');
-  }, [showToast]);
+    const now = new Date();
+    const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const target = adminCoupons.find(c => c.id === id);
+    if (!target) return;
+
+    if (target.status !== 'active') {
+      if (target.validUntil && target.validUntil < todayIso) {
+        showToast('Expired coupons cannot be reactivated. Extend the validity date first.', 'error');
+        return;
+      }
+      if (target.usageLimit !== null && target.usedCount >= target.usageLimit) {
+        showToast('Exhausted coupons cannot be reactivated. Increase the usage limit first.', 'error');
+        return;
+      }
+    }
+
+    const next = target.status === 'active' ? 'inactive' : 'active';
+    setAdminCoupons(prev => prev.map(c => (c.id === id ? { ...c, status: next } : c)));
+    showToast(`Coupon "${target.code}" marked as ${next}.`, 'info');
+  }, [adminCoupons, showToast]);
 
   const unreadAdminNotificationsCount = adminNotifications.filter(n => !n.read).length;
 
@@ -682,9 +1073,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setAdminNotifications(prev => prev.map(n => (n.id === id ? { ...n, read: true } : n)));
   }, []);
 
+  const markAdminNotificationUnread = useCallback((id: string) => {
+    setAdminNotifications(prev => prev.map(n => (n.id === id ? { ...n, read: false } : n)));
+  }, []);
+
+  const markAllAdminNotificationsRead = useCallback(() => {
+    setAdminNotifications(prev => prev.map(n => ({ ...n, read: true })));
+    showToast('All system notifications marked as read', 'info');
+  }, [showToast]);
+
   const deleteAdminNotification = useCallback((id: string) => {
     setAdminNotifications(prev => prev.filter(n => n.id !== id));
     showToast('Notification deleted');
+  }, [showToast]);
+
+  const deleteAdminNotificationsBulk = useCallback((ids: string[]) => {
+    if (!ids.length) return;
+    const idSet = new Set(ids);
+    setAdminNotifications(prev => prev.filter(n => !idSet.has(n.id)));
+    showToast(
+      `Deleted ${ids.length} ${ids.length === 1 ? 'notification' : 'notifications'}.`,
+      'info'
+    );
   }, [showToast]);
 
   const updateAdminSettings = useCallback((data: Partial<AdminPlatformSettings>) => {
@@ -1011,19 +1421,107 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return createdReturn;
   }, []);
 
-  const login = useCallback(async (email: string, _password: string): Promise<boolean> => {
+  const login = useCallback(async (email: string, password: string): Promise<boolean> => {
     await new Promise(resolve => setTimeout(resolve, 1000));
-    if (email && _password.length >= 6) {
+    if (email.trim() && !isDemoAdminEmail(email) && password.length >= 6) {
       localStorage.setItem('billing_auth', 'true');
+      localStorage.setItem('billing_admin_auth', 'false');
+      localStorage.setItem('billing_active_role', 'business_owner');
       setIsAuthenticated(true);
+      setIsAdminAuthenticated(false);
+      setCurrentRoleState('business_owner');
+      setMobileMenuOpen(false);
       return true;
     }
     return false;
   }, []);
 
+  const completeDemoLogin = useCallback((account: DemoAccount) => {
+    const now = new Date();
+    const todayStr = now.toISOString().split('T')[0];
+
+    if (account.role === 'super_admin') {
+      localStorage.setItem('billing_admin_auth', 'true');
+      localStorage.setItem('billing_auth', 'false');
+      localStorage.setItem('billing_active_role', 'platform_admin');
+      localStorage.removeItem('billing_staff_subrole');
+      setIsAdminAuthenticated(true);
+      setIsAuthenticated(false);
+      setCurrentRoleState('platform_admin');
+      setStaffSubRole(null);
+      setMobileMenuOpen(false);
+      return;
+    }
+
+    const subRole: 'owner' | 'cashier' = account.role === 'cashier' ? 'cashier' : 'owner';
+    localStorage.setItem('billing_auth', 'true');
+    localStorage.setItem('billing_admin_auth', 'false');
+    localStorage.setItem('billing_active_role', 'business_owner');
+    localStorage.setItem('billing_staff_subrole', subRole);
+    setIsAuthenticated(true);
+    setIsAdminAuthenticated(false);
+    setCurrentRoleState('business_owner');
+    setStaffSubRole(subRole);
+    setMobileMenuOpen(false);
+
+    // Sync active owner/cashier identity and business name (never persists passwords)
+    setOwner(prev => ({
+      ...prev,
+      name: account.displayName,
+      email: account.email,
+      role: account.role === 'cashier' ? 'Cashier' : 'Store Owner',
+    }));
+    setStore(prev => ({
+      ...prev,
+      name: account.businessName,
+    }));
+    setCurrentTenantState(prev => ({
+      ...prev,
+      name: account.businessName,
+      ownerName: account.displayName,
+      ownerEmail: account.email,
+      status: account.subscriptionState === 'trial_expired' ? 'expired' : account.subscriptionState === 'grace_period' ? 'past_due' : account.subscriptionState === 'trial' ? 'trial' : 'active',
+    }));
+
+    // Sync subscription lifecycle state for this demo account
+    const days = account.trialDaysRemaining ?? (account.subscriptionState === 'trial' ? 14 : 0);
+    const expiryDate =
+      account.subscriptionState === 'trial'
+        ? new Date(now.getTime() + days * 86400000).toISOString().split('T')[0]
+        : account.subscriptionState === 'trial_expired'
+        ? new Date(now.getTime() - 2 * 86400000).toISOString().split('T')[0]
+        : account.subscriptionState === 'grace_period'
+        ? new Date(now.getTime() - 2 * 86400000).toISOString().split('T')[0]
+        : new Date(now.getTime() + 30 * 86400000).toISOString().split('T')[0];
+
+    const nextSub: OwnerSubscriptionDetails = {
+      ...ownerSubscription,
+      state: account.subscriptionState,
+      expiryDate,
+      trialStartDate: todayStr,
+      trialExpiryDate: expiryDate,
+      trialDaysRemaining: days,
+      isTrial: account.subscriptionState === 'trial' || account.subscriptionState === 'trial_expired',
+      hasPaidSubscription: account.subscriptionState === 'active' || account.subscriptionState === 'grace_period',
+      gracePeriodDaysRemaining: account.graceDaysRemaining ?? 4,
+      paidThroughDate: expiryDate,
+      readOnlyAllowed: true,
+    };
+    setOwnerSubscription(nextSub);
+    localStorage.setItem('billing_mock_sub_state', account.subscriptionState);
+    localStorage.setItem('billing_mock_sub_details', JSON.stringify(nextSub));
+  }, [ownerSubscription]);
+
   const logout = useCallback(() => {
     localStorage.setItem('billing_auth', 'false');
+    localStorage.setItem('billing_admin_auth', 'false');
+    localStorage.removeItem('billing_active_role');
+    localStorage.removeItem('billing_staff_subrole');
+    sessionStorage.removeItem('billing_pending_admin_mfa');
     setIsAuthenticated(false);
+    setIsAdminAuthenticated(false);
+    setCurrentRoleState('business_owner');
+    setStaffSubRole(null);
     setMobileMenuOpen(false);
   }, []);
 
@@ -1042,16 +1540,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   return (
     <AppContext.Provider value={{
       currentRole,
+      staffSubRole,
       setRole,
+      completeDemoLogin,
       tenants,
       currentTenant,
       setCurrentTenant,
       updateTenantStatus,
+      registerAdminBusiness,
       subscriptionPlans,
       addSubscriptionPlan,
       updateSubscriptionPlan,
       archiveSubscriptionPlan,
       tenantSubscriptions,
+      updateTenantSubscription,
+      cancelTenantSubscription,
       auditLogs,
       addAuditLog,
 
@@ -1067,7 +1570,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       adminNotifications,
       unreadAdminNotificationsCount,
       markAdminNotificationRead,
+      markAdminNotificationUnread,
+      markAllAdminNotificationsRead,
       deleteAdminNotification,
+      deleteAdminNotificationsBulk,
       adminSettings,
       updateAdminSettings,
 

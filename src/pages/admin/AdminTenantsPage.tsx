@@ -10,6 +10,7 @@ import {
   ResponsiveDataCard, ConfirmationModal,
 } from '../../components/ui';
 import type { Tenant, TenantStatus, TenantPlan } from '../../types';
+import { formatBusinessId, generateNextBusinessId } from '../../utils/businessId';
 
 export const AdminTenantsPage: React.FC = () => {
   const { tenants, updateTenantStatus, setCurrentTenant, setRole, showToast } = useApp();
@@ -62,7 +63,7 @@ export const AdminTenantsPage: React.FC = () => {
 
     const slug = newTenantName.toLowerCase().replace(/[^a-z0-9]+/g, '-');
     const newT: Tenant = {
-      id: `tenant-${Date.now()}`,
+      id: generateNextBusinessId(tenants.map(t => t.id)),
       name: newTenantName,
       slug,
       domain: `${slug}.billflow.in`,
@@ -116,7 +117,9 @@ export const AdminTenantsPage: React.FC = () => {
           </div>
           <div className="min-w-0">
             <span className="font-bold text-slate-900 block truncate">{t.name}</span>
-            <span className="text-[11px] text-slate-400 font-mono block truncate">{t.domain}</span>
+            <span className="text-[11px] text-slate-400 font-mono block truncate">
+              {formatBusinessId(t.id)} • {t.domain}
+            </span>
           </div>
         </div>
       ),

@@ -7,13 +7,25 @@ import {
 import { useApp } from '../../context/AppContext';
 import {
   SearchInput, FilterDropdown, StatusBadge, DataTable,
-  ResponsiveDataCard, ConfirmationModal,
+  ResponsiveDataCard, ConfirmationModal, ExportButton,
 } from '../../components/ui';
-import type { Tenant, TenantStatus, TenantPlan } from '../../types';
+import { RegisterNewBusinessModal } from '../../components/admin/RegisterNewBusinessModal';
+import { formatBusinessId, matchesBusinessIdSearch } from '../../utils/businessId';
+import type { Tenant, TenantStatus } from '../../types';
 
 export const AdminBusinessesPage: React.FC = () => {
-  const { tenants, updateTenantStatus, setCurrentTenant, setRole, showToast } = useApp();
+  const { tenants, tenantSubscriptions, updateTenantStatus, setCurrentTenant, setRole } = useApp();
   const navigate = useNavigate();
+
+  const subscriptionByTenantId = useMemo(() => {
+    const map = new Map<string, (typeof tenantSubscriptions)[number]>();
+    for (const sub of tenantSubscriptions) {
+      if (!map.has(sub.tenantId)) {
+        map.set(sub.tenantId, sub);
+      }
+    }
+    return map;
+  }, [tenantSubscriptions]);
 
   const [search, setSearch] = useState('');
   const [planFilter, setPlanFilter] = useState('all');
@@ -23,14 +35,44 @@ export const AdminBusinessesPage: React.FC = () => {
   const [statusTarget, setStatusTarget] = useState<Tenant | null>(null);
   const [targetAction, setTargetAction] = useState<'suspend' | 'activate' | 'reactivate'>('suspend');
 
-  // New Provision Modal
+  // Shared Register New Business Modal
   const [showProvisionModal, setShowProvisionModal] = useState(false);
-  const [newTenantName, setNewTenantName] = useState('');
-  const [newOwnerName, setNewOwnerName] = useState('');
-  const [newOwnerEmail, setNewOwnerEmail] = useState('');
-  const [newOwnerPhone, setNewOwnerPhone] = useState('');
-  const [newPlan, setNewPlan] = useState<TenantPlan>('growth');
-  const [newCity, setNewCity] = useState('');
+
+  const planFilterOptions = [
+    { label: 'All Plans', value: 'all' },
+    { label: 'Basic – 1 Month', value: 'basic_1m' },
+    { label: 'Standard – 3 Months', value: 'standard_3m' },
+    { label: 'Premium – 6 Months', value: 'premium_6m' },
+    { label: 'Annual – 1 Year', value: 'annual_1y' },
+    { label: '3-Year Plan – 3 Years', value: 'three_year_3y' },
+  ];
+
+  const getTenantPlanFilterKey = (t: Tenant): string | null => {
+    const sub = subscriptionByTenantId.get(t.id);
+    if (sub) {
+      const id = sub.planId.toLowerCase();
+      const name = sub.planName.toLowerCase();
+      if (id === 'plan-trial' || name.includes('free trial')) return null;
+
+      if (id === 'basic_1m' || sub.durationMonths === 1) return 'basic_1m';
+      if (id === 'standard_3m' || sub.durationMonths === 3) return 'standard_3m';
+      if (id === 'premium_6m' || sub.durationMonths === 6) return 'premium_6m';
+      if (id === 'annual_1y' || sub.durationMonths === 12) return 'annual_1y';
+      if (id === 'three_year_3y' || sub.durationMonths === 36) return 'three_year_3y';
+
+      if (name.includes('3-year') || name.includes('3 year')) return 'three_year_3y';
+      if (name.includes('annual') || sub.interval === 'yearly') return 'annual_1y';
+      if (name.includes('basic') || id === 'plan-starter' || name.includes('starter')) return 'basic_1m';
+      if (name.includes('standard') || id === 'plan-growth' || name.includes('growth')) return 'standard_3m';
+      if (name.includes('premium') || id === 'plan-enterprise' || name.includes('enterprise')) return 'premium_6m';
+    }
+
+    if (t.status === 'trial') return null;
+    if (t.plan === 'starter') return 'basic_1m';
+    if (t.plan === 'growth') return 'standard_3m';
+    if (t.plan === 'enterprise') return 'premium_6m';
+    return null;
+  };
 
   // Filtering
   const filteredTenants = useMemo(() => {
@@ -38,18 +80,19 @@ export const AdminBusinessesPage: React.FC = () => {
       const q = search.toLowerCase();
       const matchSearch =
         !search ||
+        matchesBusinessIdSearch(t.id, q) ||
         t.name.toLowerCase().includes(q) ||
         t.domain.toLowerCase().includes(q) ||
         t.ownerName.toLowerCase().includes(q) ||
         t.ownerEmail.toLowerCase().includes(q) ||
         t.ownerPhone.toLowerCase().includes(q);
 
-      const matchPlan = planFilter === 'all' || t.plan === planFilter;
+      const matchPlan = planFilter === 'all' || getTenantPlanFilterKey(t) === planFilter;
       const matchStatus = statusFilter === 'all' || t.status === statusFilter;
 
       return matchSearch && matchPlan && matchStatus;
     });
-  }, [tenants, search, planFilter, statusFilter]);
+  }, [tenants, subscriptionByTenantId, search, planFilter, statusFilter]);
 
   const handleOpenStatusModal = (t: Tenant, action: 'suspend' | 'activate' | 'reactivate') => {
     setStatusTarget(t);
@@ -69,50 +112,6 @@ export const AdminBusinessesPage: React.FC = () => {
     setRole('business_owner');
     navigate('/');
   };
-
-  const handleProvisionTenant = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newTenantName || !newOwnerEmail) {
-      showToast('Please provide business name and owner email', 'error');
-      return;
-    }
-
-    const slug = newTenantName.toLowerCase().replace(/[^a-z0-9]+/g, '-');
-    const newT: Tenant = {
-      id: `tenant-${Date.now()}`,
-      name: newTenantName,
-      slug,
-      domain: `${slug}.billflow.in`,
-      plan: newPlan,
-      status: 'active',
-      ownerName: newOwnerName || 'Store Owner',
-      ownerEmail: newOwnerEmail,
-      ownerPhone: newOwnerPhone || '+91 98000 00000',
-      mrr: newPlan === 'starter' ? 999 : newPlan === 'growth' ? 2499 : 5999,
-      currency: 'INR',
-      customerCount: 0,
-      invoiceCount: 0,
-      createdAt: new Date().toISOString().slice(0, 10),
-      renewalDate: new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10),
-      location: newCity ? `${newCity}, India` : 'Bengaluru, Karnataka',
-    };
-
-    tenants.unshift(newT);
-    showToast(`Business account "${newTenantName}" registered successfully`);
-    setShowProvisionModal(false);
-    setNewTenantName('');
-    setNewOwnerName('');
-    setNewOwnerEmail('');
-    setNewOwnerPhone('');
-    setNewCity('');
-  };
-
-  const planFilterOptions = [
-    { label: 'All Plans', value: 'all' },
-    { label: 'Starter', value: 'starter' },
-    { label: 'Growth', value: 'growth' },
-    { label: 'Enterprise', value: 'enterprise' },
-  ];
 
   const statusFilterOptions = [
     { label: 'All Statuses', value: 'all' },
@@ -136,6 +135,16 @@ export const AdminBusinessesPage: React.FC = () => {
   // - Subscription payment status
   // - Actions
   const columns = [
+    {
+      key: 'id',
+      header: 'Business ID',
+      sortable: true,
+      render: (t: Tenant) => (
+        <span className="font-mono text-[11px] font-semibold text-slate-500">
+          {formatBusinessId(t.id)}
+        </span>
+      ),
+    },
     {
       key: 'name',
       header: 'Business Name',
@@ -173,7 +182,25 @@ export const AdminBusinessesPage: React.FC = () => {
       key: 'plan',
       header: 'Selected Plan',
       sortable: true,
-      render: (t: Tenant) => <StatusBadge status={t.plan} size="sm" />,
+      render: (t: Tenant) => {
+        const sub = subscriptionByTenantId.get(t.id);
+        if (sub?.durationLabel) {
+          return (
+            <div className="space-y-0.5">
+              <StatusBadge
+                status={sub.status === 'trial' ? 'trial' : t.plan}
+                label={sub.planName}
+                size="sm"
+                withDot={false}
+              />
+              <div className="text-[11px] font-medium text-slate-500">
+                {sub.amount === 0 ? '₹0 (Free Trial)' : `₹${sub.amount.toLocaleString('en-IN')}`}
+              </div>
+            </div>
+          );
+        }
+        return <StatusBadge status={t.plan} size="sm" />;
+      },
     },
     {
       key: 'status',
@@ -297,14 +324,67 @@ export const AdminBusinessesPage: React.FC = () => {
             Browse, inspect, and administer all commercial tenant accounts on the SaaS platform
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => setShowProvisionModal(true)}
-          className="btn-primary text-xs py-2 px-4 shadow-sm shrink-0"
-        >
-          <Plus className="w-4 h-4" />
-          <span>Register Business</span>
-        </button>
+        <div className="flex items-center gap-2.5 shrink-0">
+          <ExportButton
+            size="md"
+            getExportOptions={() => ({
+              title: 'Business Management Report',
+              fileBaseName: 'business-management',
+              sheetName: 'Businesses',
+              subtitle: 'All registered merchant businesses matching active filters.',
+              orientation: 'landscape',
+              filters: [
+                {
+                  label: 'Status',
+                  value: statusFilterOptions.find(o => o.value === statusFilter)?.label || statusFilter,
+                },
+                {
+                  label: 'Plan',
+                  value: planFilterOptions.find(o => o.value === planFilter)?.label || planFilter,
+                },
+                ...(search.trim() ? [{ label: 'Search', value: search.trim() }] : []),
+              ],
+              rows: filteredTenants,
+              columns: [
+                { header: 'Business ID', accessor: t => formatBusinessId(t.id), width: 14 },
+                { header: 'Business Name', accessor: t => t.name, width: 24 },
+                { header: 'Business Type', accessor: () => 'Store / Commercial', width: 18 },
+                { header: 'Owner Name', accessor: t => t.ownerName, width: 20 },
+                { header: 'Owner Email', accessor: t => t.ownerEmail, width: 26 },
+                { header: 'Phone Number', accessor: t => t.ownerPhone, width: 18 },
+                { header: 'City / Location', accessor: t => t.location, width: 22 },
+                {
+                  header: 'Subscription Plan',
+                  accessor: t => subscriptionByTenantId.get(t.id)?.planName || t.plan,
+                  type: 'status',
+                  width: 22,
+                },
+                {
+                  header: 'Subscription Start Date',
+                  accessor: t => subscriptionByTenantId.get(t.id)?.startDate || t.trialStartDate || t.createdAt,
+                  type: 'date',
+                  width: 18,
+                },
+                {
+                  header: 'Subscription End Date',
+                  accessor: t => subscriptionByTenantId.get(t.id)?.expiryDate || t.trialExpiryDate || t.renewalDate,
+                  type: 'date',
+                  width: 18,
+                },
+                { header: 'Business Status', accessor: t => t.status, type: 'status', width: 15 },
+                { header: 'Registration Date', accessor: t => t.createdAt, type: 'date', width: 16 },
+              ],
+            })}
+          />
+          <button
+            type="button"
+            onClick={() => setShowProvisionModal(true)}
+            className="btn-primary text-xs py-2 px-4 shadow-sm shrink-0"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Register Business</span>
+          </button>
+        </div>
       </div>
 
       {/* Filter / Search Bar */}
@@ -313,7 +393,7 @@ export const AdminBusinessesPage: React.FC = () => {
           <SearchInput
             value={search}
             onChange={setSearch}
-            placeholder="Search businesses by name, email, phone or domain..."
+            placeholder="Search businesses by ID, name, email, phone or domain..."
           />
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -353,8 +433,24 @@ export const AdminBusinessesPage: React.FC = () => {
               subtitle={t.domain}
               badge={<StatusBadge status={t.status} size="sm" />}
               fields={[
+                { label: 'Business ID', value: <span className="font-mono">{formatBusinessId(t.id)}</span> },
                 { label: 'Owner', value: t.ownerName },
-                { label: 'Plan', value: <StatusBadge status={t.plan} size="sm" withDot={false} /> },
+                {
+                  label: 'Plan',
+                  value: (() => {
+                    const sub = subscriptionByTenantId.get(t.id);
+                    return sub?.durationLabel ? (
+                      <StatusBadge
+                        status={sub.status === 'trial' ? 'trial' : t.plan}
+                        label={sub.planName}
+                        size="sm"
+                        withDot={false}
+                      />
+                    ) : (
+                      <StatusBadge status={t.plan} size="sm" withDot={false} />
+                    );
+                  })(),
+                },
                 { label: 'Phone', value: t.ownerPhone },
                 { label: 'Renewal', value: t.renewalDate },
               ]}
@@ -398,109 +494,11 @@ export const AdminBusinessesPage: React.FC = () => {
         />
       </div>
 
-      {/* Register Business Modal */}
-      {showProvisionModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs animate-fade-in">
-          <div className="bg-white rounded-3xl shadow-2xl border border-slate-100 max-w-md w-full p-6 animate-scale-in">
-            <div className="flex items-center justify-between pb-4 border-b border-slate-100">
-              <h3 className="font-bold text-slate-900 text-base">Register New Business</h3>
-              <button
-                type="button"
-                onClick={() => setShowProvisionModal(false)}
-                className="text-slate-400 hover:text-slate-600 p-1 rounded-lg"
-              >
-                ✕
-              </button>
-            </div>
-
-            <form onSubmit={handleProvisionTenant} className="space-y-4 pt-4">
-              <div>
-                <label className="text-xs font-semibold text-slate-700 block mb-1">
-                  Business Store Name *
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. Apex Hardware Store"
-                  value={newTenantName}
-                  onChange={e => setNewTenantName(e.target.value)}
-                  className="input-base py-2.5 text-xs"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="text-xs font-semibold text-slate-700 block mb-1">
-                    Owner Name
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="e.g. Sunil Verma"
-                    value={newOwnerName}
-                    onChange={e => setNewOwnerName(e.target.value)}
-                    className="input-base py-2.5 text-xs"
-                  />
-                </div>
-                <div>
-                  <label className="text-xs font-semibold text-slate-700 block mb-1">
-                    Owner Email *
-                  </label>
-                  <input
-                    type="email"
-                    required
-                    placeholder="owner@store.com"
-                    value={newOwnerEmail}
-                    onChange={e => setNewOwnerEmail(e.target.value)}
-                    className="input-base py-2.5 text-xs"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="text-xs font-semibold text-slate-700 block mb-1">
-                    Subscription Plan
-                  </label>
-                  <select
-                    value={newPlan}
-                    onChange={e => setNewPlan(e.target.value as TenantPlan)}
-                    className="input-base py-2.5 text-xs"
-                  >
-                    <option value="starter">Starter (₹999/mo)</option>
-                    <option value="growth">Growth (₹2,499/mo)</option>
-                    <option value="enterprise">Enterprise (₹5,999/mo)</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="text-xs font-semibold text-slate-700 block mb-1">
-                    City / Location
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="e.g. Mumbai"
-                    value={newCity}
-                    onChange={e => setNewCity(e.target.value)}
-                    className="input-base py-2.5 text-xs"
-                  />
-                </div>
-              </div>
-
-              <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={() => setShowProvisionModal(false)}
-                  className="btn-secondary text-xs py-2 px-4"
-                >
-                  Cancel
-                </button>
-                <button type="submit" className="btn-primary text-xs py-2 px-4">
-                  Create Business
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      {/* Shared Register New Business Modal */}
+      <RegisterNewBusinessModal
+        isOpen={showProvisionModal}
+        onClose={() => setShowProvisionModal(false)}
+      />
 
       {/* Confirmation Modal for Sensitive Actions */}
       <ConfirmationModal

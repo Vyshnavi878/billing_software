@@ -21,7 +21,7 @@ export const AdminLayout: React.FC<{ children?: React.ReactNode }> = ({ children
         }`}
       >
         {/* Header */}
-        <Header />
+        <Header role="platform_admin" />
 
         {/* Page Content */}
         <main className="flex-1 overflow-y-auto pb-16 lg:pb-0">
@@ -31,7 +31,7 @@ export const AdminLayout: React.FC<{ children?: React.ReactNode }> = ({ children
         </main>
 
         {/* Mobile Navigation */}
-        <MobileNav />
+        <MobileNav role="platform_admin" />
       </div>
 
       {/* Global Toast */}

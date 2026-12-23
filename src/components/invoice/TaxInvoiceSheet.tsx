@@ -6,11 +6,17 @@ export interface TaxInvoiceData {
   invoiceNumber: string;
   invoiceDate: string;
   dueDate: string;
+  invoiceType?: 'tax_invoice' | 'bill_of_supply';
+  isInterstate?: boolean;
+  pricingMode?: 'exclusive' | 'inclusive';
   customerName: string;
   customerPhone?: string;
   customerEmail?: string;
   customerAddress?: string;
+  shippingAddress?: string;
   customerGstin?: string;
+  customerState?: string;
+  customerStateCode?: string;
   placeOfSupply?: string;
   items: Array<{
     id?: string;
@@ -23,22 +29,38 @@ export interface TaxInvoiceData {
     price?: number;
     unitPrice?: number;
     discount?: number;
+    taxableAmount?: number;
     gstRate: number;
     total?: number;
   }>;
   subtotal?: number;
   discount?: number;
   taxableAmount?: number;
+  shippingCharges?: number;
+  additionalCharges?: number;
   gst?: number;
   cgst?: number;
   sgst?: number;
+  igst?: number;
   roundOff?: number;
   total: number;
   paid?: number;
   balance?: number;
   status?: string;
   paymentMethod?: string;
+  paymentDate?: string;
+  paymentReference?: string;
   notes?: string;
+  termsAndConditions?: string;
+  authorizedSignatory?: string;
+  bankDetails?: {
+    bankName?: string;
+    accountName?: string;
+    accountNumber?: string;
+    ifsc?: string;
+    branch?: string;
+    upiId?: string;
+  };
 }
 
 interface TaxInvoiceSheetProps {
@@ -68,20 +90,34 @@ export const TaxInvoiceSheet: React.FC<TaxInvoiceSheetProps> = ({
     email: 'info@kumarenterprises.in',
   },
 }) => {
+  const isBillOfSupply = data.invoiceType === 'bill_of_supply';
+  const isInterstate = Boolean(data.isInterstate);
+  const isInclusive = data.pricingMode === 'inclusive';
+
   // Normalize items
   const items = (data.items || []).map((item, idx) => {
     const name = item.productName || item.name || `Item ${idx + 1}`;
     const qty = Number(item.quantity) || 1;
     const rate = Number(item.unitPrice ?? item.price ?? 0);
     const disc = Number(item.discount ?? 0);
-    const gstRate = Number(item.gstRate ?? 18);
-    const hsn = item.hsnCode || '9403';
+    const gstRate = isBillOfSupply ? 0 : Number(item.gstRate ?? 0);
+    const hsn = item.hsnCode || '—';
     const unit = item.unit || 'pcs';
 
     const gross = qty * rate;
-    const taxable = gross - disc;
-    const gstVal = (taxable * gstRate) / 100;
-    const lineTotal = taxable + gstVal;
+    const netAfterDisc = Math.max(0, gross - disc);
+    const taxable =
+      item.taxableAmount !== undefined
+        ? Number(item.taxableAmount)
+        : isInclusive && gstRate > 0
+        ? netAfterDisc / (1 + gstRate / 100)
+        : netAfterDisc;
+    const gstVal = isBillOfSupply
+      ? 0
+      : isInclusive && gstRate > 0
+      ? netAfterDisc - taxable
+      : (taxable * gstRate) / 100;
+    const lineTotal = item.total !== undefined ? Number(item.total) : taxable + gstVal;
 
     return {
       sl: idx + 1,
@@ -93,39 +129,52 @@ export const TaxInvoiceSheet: React.FC<TaxInvoiceSheetProps> = ({
       disc,
       taxable,
       gstRate,
-      cgstRate: gstRate / 2,
-      cgstAmt: gstVal / 2,
-      sgstRate: gstRate / 2,
-      sgstAmt: gstVal / 2,
+      cgstRate: isInterstate ? 0 : gstRate / 2,
+      cgstAmt: isInterstate ? 0 : gstVal / 2,
+      sgstRate: isInterstate ? 0 : gstRate / 2,
+      sgstAmt: isInterstate ? 0 : gstVal / 2,
+      igstAmt: isInterstate ? gstVal : 0,
       gstVal,
       lineTotal,
     };
   });
 
-  const subtotal = data.subtotal ?? items.reduce((s, i) => s + (i.qty * i.rate), 0);
+  const subtotal = data.subtotal ?? items.reduce((s, i) => s + i.qty * i.rate, 0);
   const totalDiscount = data.discount ?? items.reduce((s, i) => s + i.disc, 0);
-  const taxableAmount = data.taxableAmount ?? (subtotal - totalDiscount);
-  const totalCgst = data.cgst ?? items.reduce((s, i) => s + i.cgstAmt, 0);
-  const totalSgst = data.sgst ?? items.reduce((s, i) => s + i.sgstAmt, 0);
-  const totalGst = data.gst ?? (totalCgst + totalSgst);
-  const rawTotal = taxableAmount + totalGst;
+  const taxableAmount = data.taxableAmount ?? items.reduce((s, i) => s + i.taxable, 0);
+  const shippingCharges = Number(data.shippingCharges ?? 0);
+  const additionalCharges = Number(data.additionalCharges ?? 0);
+  const totalIgst = isBillOfSupply
+    ? 0
+    : data.igst ?? (isInterstate ? items.reduce((s, i) => s + i.igstAmt, 0) : 0);
+  const totalCgst = isBillOfSupply || isInterstate
+    ? 0
+    : data.cgst ?? items.reduce((s, i) => s + i.cgstAmt, 0);
+  const totalSgst = isBillOfSupply || isInterstate
+    ? 0
+    : data.sgst ?? items.reduce((s, i) => s + i.sgstAmt, 0);
+  const totalGst = isBillOfSupply ? 0 : data.gst ?? totalCgst + totalSgst + totalIgst;
+  const rawTotal = taxableAmount + totalGst + shippingCharges + additionalCharges;
   const grandTotal = data.total ?? Math.round(rawTotal);
-  const roundOff = data.roundOff ?? (grandTotal - rawTotal);
+  const roundOff = data.roundOff ?? grandTotal - rawTotal;
 
   const paidAmount = data.paid ?? (data.status === 'paid' ? grandTotal : 0);
   const balanceDue = data.balance ?? Math.max(0, grandTotal - paidAmount);
 
   // Group GST by rate for tax breakup
-  const gstGroups: Record<number, { taxable: number; cgst: number; sgst: number; totalGst: number }> = {};
-  items.forEach(item => {
-    if (!gstGroups[item.gstRate]) {
-      gstGroups[item.gstRate] = { taxable: 0, cgst: 0, sgst: 0, totalGst: 0 };
-    }
-    gstGroups[item.gstRate].taxable += item.taxable;
-    gstGroups[item.gstRate].cgst += item.cgstAmt;
-    gstGroups[item.gstRate].sgst += item.sgstAmt;
-    gstGroups[item.gstRate].totalGst += item.gstVal;
-  });
+  const gstGroups: Record<number, { taxable: number; cgst: number; sgst: number; igst: number; totalGst: number }> = {};
+  if (!isBillOfSupply) {
+    items.forEach(item => {
+      if (!gstGroups[item.gstRate]) {
+        gstGroups[item.gstRate] = { taxable: 0, cgst: 0, sgst: 0, igst: 0, totalGst: 0 };
+      }
+      gstGroups[item.gstRate].taxable += item.taxable;
+      gstGroups[item.gstRate].cgst += item.cgstAmt;
+      gstGroups[item.gstRate].sgst += item.sgstAmt;
+      gstGroups[item.gstRate].igst += item.igstAmt;
+      gstGroups[item.gstRate].totalGst += item.gstVal;
+    });
+  }
 
   const formatCurr = (v: number) =>
     new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 }).format(v);
@@ -171,7 +220,7 @@ export const TaxInvoiceSheet: React.FC<TaxInvoiceSheetProps> = ({
 
           <div className="sm:text-right border-t sm:border-t-0 pt-2 sm:pt-0 w-full sm:w-auto">
             <div className="inline-block bg-slate-900 text-white px-3 py-1 rounded text-xs font-bold tracking-widest uppercase mb-1">
-              TAX INVOICE
+              {isBillOfSupply ? 'BILL OF SUPPLY' : 'TAX INVOICE'}
             </div>
             <p className="text-[11px] text-slate-500 italic">Original for Recipient</p>
             <div className="mt-2 text-xs">
@@ -194,6 +243,11 @@ export const TaxInvoiceSheet: React.FC<TaxInvoiceSheetProps> = ({
           {data.customerAddress && (
             <p className="text-xs text-slate-600 mt-0.5">{data.customerAddress}</p>
           )}
+          {data.shippingAddress && (
+            <p className="text-xs text-slate-600 mt-1">
+              <span className="font-semibold text-slate-700">Ship To:</span> {data.shippingAddress}
+            </p>
+          )}
           {data.customerPhone && (
             <p className="text-xs text-slate-600 mt-0.5">Phone: <span className="font-medium text-slate-800">{data.customerPhone}</span></p>
           )}
@@ -210,8 +264,12 @@ export const TaxInvoiceSheet: React.FC<TaxInvoiceSheetProps> = ({
             <p className="text-xs text-slate-700">
               GSTIN: <span className="font-mono font-bold text-slate-900">{data.customerGstin || 'URP (Unregistered Person)'}</span>
             </p>
-            <p className="text-xs text-slate-600">State: Karnataka (Code: 29)</p>
-            <p className="text-xs text-slate-600">Reverse Charge: <span className="font-medium">No</span></p>
+            <p className="text-xs text-slate-600">
+              State: {data.customerState || (data.placeOfSupply || 'Karnataka').replace(/\s*\(\d+\)\s*$/, '')} (Code: {data.customerStateCode || data.placeOfSupply?.match(/\((\d+)\)/)?.[1] || '29'})
+            </p>
+            <p className="text-xs text-slate-600">
+              Tax Type: <span className="font-medium">{isBillOfSupply ? 'Exempt / Bill of Supply' : isInterstate ? 'Interstate (IGST)' : 'Intra-state (CGST + SGST)'}</span>
+            </p>
           </div>
           <div className="mt-2 flex items-center sm:justify-end gap-2">
             <span className="text-xs text-slate-500">Status:</span>
@@ -279,33 +337,47 @@ export const TaxInvoiceSheet: React.FC<TaxInvoiceSheetProps> = ({
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4">
         {/* Left: GST Breakup Table & Words */}
         <div className="space-y-3">
-          <div>
-            <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-1.5">
-              GST Tax Breakup (CGST + SGST)
-            </p>
-            <table className="w-full text-[11px] border border-slate-200 rounded text-center">
-              <thead className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200">
-                <tr>
-                  <th className="py-1 px-1">GST Rate</th>
-                  <th className="py-1 px-1 text-right">Taxable</th>
-                  <th className="py-1 px-1 text-right">CGST</th>
-                  <th className="py-1 px-1 text-right">SGST</th>
-                  <th className="py-1 px-1 text-right">Total Tax</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 font-mono">
-                {Object.entries(gstGroups).map(([rate, g]) => (
-                  <tr key={rate}>
-                    <td className="py-1 px-1 text-slate-700">{rate}%</td>
-                    <td className="py-1 px-1 text-right">{formatNum(g.taxable)}</td>
-                    <td className="py-1 px-1 text-right">{formatNum(g.cgst)}</td>
-                    <td className="py-1 px-1 text-right">{formatNum(g.sgst)}</td>
-                    <td className="py-1 px-1 text-right font-semibold">{formatNum(g.totalGst)}</td>
+          {!isBillOfSupply && (
+            <div>
+              <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-1.5">
+                {isInterstate ? 'GST Tax Breakup (IGST)' : 'GST Tax Breakup (CGST + SGST)'}
+              </p>
+              <table className="w-full text-[11px] border border-slate-200 rounded text-center">
+                <thead className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200">
+                  <tr>
+                    <th className="py-1 px-1">GST Rate</th>
+                    <th className="py-1 px-1 text-right">Taxable</th>
+                    {isInterstate ? (
+                      <th className="py-1 px-1 text-right">IGST</th>
+                    ) : (
+                      <>
+                        <th className="py-1 px-1 text-right">CGST</th>
+                        <th className="py-1 px-1 text-right">SGST</th>
+                      </>
+                    )}
+                    <th className="py-1 px-1 text-right">Total Tax</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-slate-100 font-mono">
+                  {Object.entries(gstGroups).map(([rate, g]) => (
+                    <tr key={rate}>
+                      <td className="py-1 px-1 text-slate-700">{rate}%</td>
+                      <td className="py-1 px-1 text-right">{formatNum(g.taxable)}</td>
+                      {isInterstate ? (
+                        <td className="py-1 px-1 text-right">{formatNum(g.igst)}</td>
+                      ) : (
+                        <>
+                          <td className="py-1 px-1 text-right">{formatNum(g.cgst)}</td>
+                          <td className="py-1 px-1 text-right">{formatNum(g.sgst)}</td>
+                        </>
+                      )}
+                      <td className="py-1 px-1 text-right font-semibold">{formatNum(g.totalGst)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
 
           <div className="bg-slate-50 border border-slate-200 rounded p-2.5">
             <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
@@ -333,14 +405,36 @@ export const TaxInvoiceSheet: React.FC<TaxInvoiceSheetProps> = ({
             <span>Taxable Amount:</span>
             <span className="font-mono">{formatCurr(taxableAmount)}</span>
           </div>
-          <div className="flex justify-between text-slate-500 pl-2">
-            <span>CGST:</span>
-            <span className="font-mono">{formatCurr(totalCgst)}</span>
-          </div>
-          <div className="flex justify-between text-slate-500 pl-2">
-            <span>SGST:</span>
-            <span className="font-mono">{formatCurr(totalSgst)}</span>
-          </div>
+          {!isBillOfSupply && isInterstate && (
+            <div className="flex justify-between text-slate-500 pl-2">
+              <span>IGST:</span>
+              <span className="font-mono">{formatCurr(totalIgst)}</span>
+            </div>
+          )}
+          {!isBillOfSupply && !isInterstate && (
+            <>
+              <div className="flex justify-between text-slate-500 pl-2">
+                <span>CGST:</span>
+                <span className="font-mono">{formatCurr(totalCgst)}</span>
+              </div>
+              <div className="flex justify-between text-slate-500 pl-2">
+                <span>SGST:</span>
+                <span className="font-mono">{formatCurr(totalSgst)}</span>
+              </div>
+            </>
+          )}
+          {shippingCharges > 0 && (
+            <div className="flex justify-between text-slate-600">
+              <span>Shipping Charges:</span>
+              <span className="font-mono">{formatCurr(shippingCharges)}</span>
+            </div>
+          )}
+          {additionalCharges > 0 && (
+            <div className="flex justify-between text-slate-600">
+              <span>Additional Charges:</span>
+              <span className="font-mono">{formatCurr(additionalCharges)}</span>
+            </div>
+          )}
           {Math.abs(roundOff) > 0.001 && (
             <div className="flex justify-between text-slate-500">
               <span>Round Off:</span>
@@ -360,6 +454,18 @@ export const TaxInvoiceSheet: React.FC<TaxInvoiceSheetProps> = ({
               <span>Payment Mode:</span>
               <span className="capitalize font-semibold text-slate-800">{data.paymentMethod || 'Cash'}</span>
             </div>
+            {data.paymentDate && (
+              <div className="flex justify-between text-slate-600">
+                <span>Payment Date:</span>
+                <span className="font-mono text-slate-800">{data.paymentDate}</span>
+              </div>
+            )}
+            {data.paymentReference && (
+              <div className="flex justify-between text-slate-600">
+                <span>Reference / Txn ID:</span>
+                <span className="font-mono text-slate-800">{data.paymentReference}</span>
+              </div>
+            )}
             <div className="flex justify-between text-emerald-800 font-semibold">
               <span>Amount Paid:</span>
               <span className="font-mono">{formatCurr(paidAmount)}</span>
@@ -378,21 +484,27 @@ export const TaxInvoiceSheet: React.FC<TaxInvoiceSheetProps> = ({
       <div className="border-t border-slate-200 pt-4 grid grid-cols-1 sm:grid-cols-3 gap-4 text-[11px] text-slate-600">
         <div>
           <p className="font-bold text-slate-800 uppercase tracking-wider mb-1">Bank Details</p>
-          <p>Bank: <span className="font-semibold text-slate-800">HDFC Bank Ltd</span></p>
-          <p>A/c Name: <span className="font-semibold text-slate-800">Kumar Enterprises</span></p>
-          <p>A/c No: <span className="font-mono font-semibold text-slate-800">50200012345678</span></p>
-          <p>IFSC: <span className="font-mono font-semibold text-slate-800">HDFC0001234</span></p>
-          <p>Branch: <span className="text-slate-800">MG Road, Bengaluru</span></p>
-          <p className="mt-1">UPI ID: <span className="font-mono text-primary-600 font-semibold">kumarenterprises@hdfcbank</span></p>
+          <p>Bank: <span className="font-semibold text-slate-800">{data.bankDetails?.bankName || 'HDFC Bank Ltd'}</span></p>
+          <p>A/c Name: <span className="font-semibold text-slate-800">{data.bankDetails?.accountName || storeDetails.name}</span></p>
+          <p>A/c No: <span className="font-mono font-semibold text-slate-800">{data.bankDetails?.accountNumber || '50200012345678'}</span></p>
+          <p>IFSC: <span className="font-mono font-semibold text-slate-800">{data.bankDetails?.ifsc || 'HDFC0001234'}</span></p>
+          {data.bankDetails?.branch && <p>Branch: <span className="text-slate-800">{data.bankDetails.branch}</span></p>}
+          {data.bankDetails?.upiId && (
+            <p className="mt-1">UPI ID: <span className="font-mono text-primary-600 font-semibold">{data.bankDetails.upiId}</span></p>
+          )}
         </div>
 
         <div>
           <p className="font-bold text-slate-800 uppercase tracking-wider mb-1">Terms & Conditions</p>
-          <ol className="list-decimal pl-3.5 space-y-0.5 text-slate-500">
-            <li>Goods once sold will not be accepted back or exchanged.</li>
-            <li>Interest @ 18% p.a. will be charged for delayed payments.</li>
-            <li>Subject to Bengaluru jurisdiction only.</li>
-          </ol>
+          {data.termsAndConditions ? (
+            <p className="text-slate-500 whitespace-pre-line">{data.termsAndConditions}</p>
+          ) : (
+            <ol className="list-decimal pl-3.5 space-y-0.5 text-slate-500">
+              <li>Goods once sold will not be accepted back or exchanged.</li>
+              <li>Interest @ 18% p.a. will be charged for delayed payments.</li>
+              <li>Subject to Bengaluru jurisdiction only.</li>
+            </ol>
+          )}
           {data.notes && (
             <div className="mt-2 p-1.5 bg-amber-50 rounded border border-amber-200 text-amber-900 text-[10px]">
               <span className="font-bold">Note: </span>{data.notes}
@@ -401,10 +513,10 @@ export const TaxInvoiceSheet: React.FC<TaxInvoiceSheetProps> = ({
         </div>
 
         <div className="flex flex-col justify-between sm:items-end text-left sm:text-right">
-          <p className="font-bold text-slate-800">For KUMAR ENTERPRISES</p>
+          <p className="font-bold text-slate-800">For {storeDetails.name.toUpperCase()}</p>
           <div className="my-6 border-b border-dashed border-slate-300 w-32 sm:ml-auto"></div>
           <div>
-            <p className="font-bold text-slate-900">Authorized Signatory</p>
+            <p className="font-bold text-slate-900">{data.authorizedSignatory || 'Authorized Signatory'}</p>
             <p className="text-[10px] text-slate-400">This is a computer generated invoice</p>
           </div>
         </div>

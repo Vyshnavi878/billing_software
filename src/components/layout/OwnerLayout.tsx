@@ -23,7 +23,7 @@ export const OwnerLayout: React.FC<{ children?: React.ReactNode }> = ({ children
         }`}
       >
         {/* Header */}
-        <Header />
+        <Header role="business_owner" />
 
         {/* Global Subscription Status Banner */}
         <SubscriptionStatusBanner />
@@ -38,7 +38,7 @@ export const OwnerLayout: React.FC<{ children?: React.ReactNode }> = ({ children
         </main>
 
         {/* Mobile Navigation */}
-        <MobileNav />
+        <MobileNav role="business_owner" />
       </div>
 
       {/* Global Toast */}

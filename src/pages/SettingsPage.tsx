@@ -3,13 +3,21 @@ import {
   Store as StoreIcon, User, Phone, Mail, MapPin, FileText,
   CreditCard, Shield, Save, CheckCircle2, AlertCircle, LogOut,
   Eye, EyeOff, Building2, Smartphone, Banknote, HelpCircle,
-  Upload, Check, ArrowRight, X, AlertTriangle, KeyRound
+  Upload, Check, ArrowRight, X, AlertTriangle, KeyRound, Package, Bell,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import type { PaymentMethodConfig } from '../types';
 import LogoutConfirmationModal from '../components/layout/LogoutConfirmationModal';
 
-type SettingsTab = 'business' | 'invoice' | 'gst' | 'payment_methods' | 'account' | 'security';
+type SettingsTab =
+  | 'business'
+  | 'invoice'
+  | 'gst'
+  | 'inventory'
+  | 'notifications'
+  | 'payment_methods'
+  | 'account'
+  | 'security';
 
 const INDIAN_STATES = [
   'Karnataka (29)',
@@ -88,6 +96,19 @@ export const SettingsPage: React.FC = () => {
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+
+  // Inventory Settings State
+  const [allowNegativeStock, setAllowNegativeStock] = useState(false);
+  const [lowStockThreshold, setLowStockThreshold] = useState('5');
+  const [valuationMethod, setValuationMethod] = useState('fifo');
+  const [defaultUnit, setDefaultUnit] = useState('pcs');
+
+  // Notification Settings State
+  const [notifEmail, setNotifEmail] = useState(true);
+  const [notifPayments, setNotifPayments] = useState(true);
+  const [notifLowStock, setNotifLowStock] = useState(true);
+  const [notifReminders, setNotifReminders] = useState(true);
+  const [notifSubscription, setNotifSubscription] = useState(true);
   const [showCurrentPass, setShowCurrentPass] = useState(false);
   const [showNewPass, setShowNewPass] = useState(false);
   const [passwordError, setPasswordError] = useState('');
@@ -217,6 +238,8 @@ export const SettingsPage: React.FC = () => {
     { id: 'business' as SettingsTab, label: 'Business Profile', icon: Building2, desc: 'Store info & branding' },
     { id: 'invoice' as SettingsTab, label: 'Invoice Settings', icon: FileText, desc: 'Numbering & templates' },
     { id: 'gst' as SettingsTab, label: 'GST Settings', icon: StoreIcon, desc: 'Taxes & compliance' },
+    { id: 'inventory' as SettingsTab, label: 'Inventory Settings', icon: Package, desc: 'Stock & valuation' },
+    { id: 'notifications' as SettingsTab, label: 'Notifications', icon: Bell, desc: 'Alerts & reminders' },
     { id: 'payment_methods' as SettingsTab, label: 'Payment Methods', icon: CreditCard, desc: 'UPI, Cash & POS' },
     { id: 'account' as SettingsTab, label: 'Account', icon: User, desc: 'Owner profile & contact' },
     { id: 'security' as SettingsTab, label: 'Security', icon: Shield, desc: 'Password & session' },
@@ -893,6 +916,83 @@ export const SettingsPage: React.FC = () => {
                   </button>
                 </div>
               </div>
+            </div>
+          )}
+
+          {/* Inventory Settings Tab */}
+          {activeTab === 'inventory' && (
+            <div className="bg-white rounded-3xl p-6 sm:p-8 shadow-sm border border-slate-100 space-y-6">
+              <div>
+                <h2 className="text-lg font-bold text-slate-900">Inventory Settings</h2>
+                <p className="text-xs text-slate-500 mt-0.5">Configure stock deduction rules, alerts, and valuation method.</p>
+              </div>
+              <div className="space-y-4">
+                <label className="flex items-center justify-between p-4 rounded-2xl bg-slate-50 border border-slate-100 cursor-pointer">
+                  <div>
+                    <p className="text-sm font-bold text-slate-900">Allow Negative Stock</p>
+                    <p className="text-xs text-slate-500 mt-0.5">Permit issuing invoices even when stock reaches zero.</p>
+                  </div>
+                  <input type="checkbox" checked={allowNegativeStock} onChange={e => setAllowNegativeStock(e.target.checked)} className="w-4 h-4 rounded text-primary-600" />
+                </label>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">Low Stock Threshold</label>
+                    <input type="number" min="0" value={lowStockThreshold} onChange={e => setLowStockThreshold(e.target.value)} className="input-base" />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">Stock Valuation</label>
+                    <select value={valuationMethod} onChange={e => setValuationMethod(e.target.value)} className="input-base">
+                      <option value="fifo">FIFO (First In, First Out)</option>
+                      <option value="weighted">Weighted Average</option>
+                      <option value="lifo">LIFO (Last In, First Out)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">Default Unit</label>
+                    <select value={defaultUnit} onChange={e => setDefaultUnit(e.target.value)} className="input-base">
+                      <option value="pcs">Pieces (pcs)</option>
+                      <option value="box">Box</option>
+                      <option value="kg">Kilogram (kg)</option>
+                      <option value="ream">Ream</option>
+                    </select>
+                  </div>
+                </div>
+                <button type="button" onClick={() => showToast('Inventory settings saved', 'success')} className="btn-primary w-full sm:w-auto gap-2">
+                  <Save className="w-4 h-4" />
+                  <span>Save Inventory Settings</span>
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Notification Settings Tab */}
+          {activeTab === 'notifications' && (
+            <div className="bg-white rounded-3xl p-6 sm:p-8 shadow-sm border border-slate-100 space-y-6">
+              <div>
+                <h2 className="text-lg font-bold text-slate-900">Notification Settings</h2>
+                <p className="text-xs text-slate-500 mt-0.5">Choose which alerts and reminders you want to receive.</p>
+              </div>
+              <div className="space-y-3">
+                {[
+                  { label: 'Email Notifications', desc: 'Receive summary reports and account alerts via email', checked: notifEmail, set: setNotifEmail },
+                  { label: 'Payment Alerts', desc: 'Notify when customer payments are recorded or overdue', checked: notifPayments, set: setNotifPayments },
+                  { label: 'Low Stock Alerts', desc: 'Alert when products drop below minimum stock threshold', checked: notifLowStock, set: setNotifLowStock },
+                  { label: 'Invoice Reminders', desc: 'Remind customers automatically before invoice due dates', checked: notifReminders, set: setNotifReminders },
+                  { label: 'Subscription Reminders', desc: 'Notify 7, 3, and 1 day before trial or plan expiry', checked: notifSubscription, set: setNotifSubscription },
+                ].map(item => (
+                  <label key={item.label} className="flex items-center justify-between p-4 rounded-2xl bg-slate-50 border border-slate-100 cursor-pointer">
+                    <div>
+                      <p className="text-sm font-bold text-slate-900">{item.label}</p>
+                      <p className="text-xs text-slate-500 mt-0.5">{item.desc}</p>
+                    </div>
+                    <input type="checkbox" checked={item.checked} onChange={e => item.set(e.target.checked)} className="w-4 h-4 rounded text-primary-600" />
+                  </label>
+                ))}
+              </div>
+              <button type="button" onClick={() => showToast('Notification preferences saved', 'success')} className="btn-primary w-full sm:w-auto gap-2">
+                <Save className="w-4 h-4" />
+                <span>Save Preferences</span>
+              </button>
             </div>
           )}
         </div>

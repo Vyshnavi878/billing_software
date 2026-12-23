@@ -4,6 +4,8 @@ import {
   LayoutDashboard, Receipt, FileText, Package, Users,
   CreditCard, TrendingDown, Calculator, BarChart3, Settings,
   ChevronLeft, Zap, ShieldCheck, Building2, User, Tag, Sparkles,
+  UserCog, LifeBuoy, Bell, FileCheck, ShoppingBag, Truck, ShoppingCart,
+  Landmark,
   type LucideIcon,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
@@ -20,32 +22,41 @@ interface NavItemDef {
 
 const ownerMainMenu: NavItemDef[] = [
   { id: 'dashboard', label: 'Dashboard', path: '/', icon: LayoutDashboard, exact: true },
-  { id: 'billing', label: 'Billing', path: '/billing', icon: Receipt },
-  { id: 'invoices', label: 'Invoices', path: '/invoices', icon: FileText },
-  { id: 'inventory', label: 'Inventory', path: '/inventory', icon: Package },
+  { id: 'billing', label: 'Sales & Billing', path: '/billing', icon: Receipt },
+  { id: 'quotations', label: 'Quotations', path: '/quotations', icon: FileCheck },
+  { id: 'products', label: 'Products & Services', path: '/products', icon: ShoppingBag },
+  { id: 'inventory', label: 'Inventory Management', path: '/inventory', icon: Package },
   { id: 'customers', label: 'Customers', path: '/customers', icon: Users },
-  { id: 'payments', label: 'Payments', path: '/payments', icon: CreditCard },
+  { id: 'suppliers', label: 'Suppliers', path: '/suppliers', icon: Truck },
+  { id: 'purchases', label: 'Purchase Management', path: '/purchases', icon: ShoppingCart },
+  { id: 'payments', label: 'Payments & Transactions', path: '/payments', icon: CreditCard },
 ];
 
 const ownerFinanceMenu: NavItemDef[] = [
   { id: 'expenses', label: 'Expenses', path: '/expenses', icon: TrendingDown },
-  { id: 'gst', label: 'GST', path: '/gst', icon: Calculator },
-  { id: 'reports', label: 'Reports', path: '/reports', icon: BarChart3 },
+  { id: 'banking', label: 'Banking & Cash', path: '/banking', icon: Landmark },
+  { id: 'gst', label: 'GST & Tax', path: '/gst', icon: Calculator },
+  { id: 'reports', label: 'Reports & Analytics', path: '/reports', icon: BarChart3 },
 ];
 
 const ownerSettingsMenu: NavItemDef[] = [
-  { id: 'subscription', label: 'Subscription', path: '/subscription', icon: Sparkles },
-  { id: 'settings', label: 'Settings', path: '/settings', icon: Settings },
+  { id: 'staff', label: 'Staff Management', path: '/staff', icon: UserCog },
+  { id: 'notifications', label: 'Notifications', path: '/notifications', icon: Bell },
+  { id: 'subscription', label: 'Subscription & Plans', path: '/subscription', icon: Sparkles },
+  { id: 'settings', label: 'Business Settings', path: '/settings', icon: Settings },
+  { id: 'profile', label: 'My Profile', path: '/profile', icon: User },
 ];
 
 const adminMenu: NavItemDef[] = [
   { id: 'admin-dashboard', label: 'Dashboard', path: '/admin/dashboard', icon: LayoutDashboard },
-  { id: 'admin-businesses', label: 'Businesses', path: '/admin/businesses', icon: Building2 },
-  { id: 'admin-plans', label: 'Plans', path: '/admin/plans', icon: Package },
+  { id: 'admin-businesses', label: 'Business Management', path: '/admin/businesses', icon: Building2 },
+  { id: 'admin-plans', label: 'Subscription Plans', path: '/admin/plans', icon: Package },
   { id: 'admin-subscriptions', label: 'Subscriptions', path: '/admin/subscriptions', icon: CreditCard },
-  { id: 'admin-payments', label: 'Payments', path: '/admin/payments', icon: Receipt },
-  { id: 'admin-coupons', label: 'Coupons', path: '/admin/coupons', icon: Tag },
-  { id: 'admin-settings', label: 'Settings', path: '/admin/settings', icon: Settings },
+  { id: 'admin-payments', label: 'Payments & Transactions', path: '/admin/payments', icon: Receipt },
+  { id: 'admin-coupons', label: 'Coupons & Offers', path: '/admin/coupons', icon: Tag },
+  { id: 'admin-support', label: 'Support & Complaints', path: '/admin/support', icon: LifeBuoy },
+  { id: 'admin-reports', label: 'Reports & Analytics', path: '/admin/reports', icon: BarChart3 },
+  { id: 'admin-settings', label: 'Platform Settings', path: '/admin/settings', icon: Settings },
 ];
 
 export interface SidebarProps {
@@ -53,8 +64,23 @@ export interface SidebarProps {
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({ role }) => {
-  const { store, sidebarCollapsed, toggleSidebar, currentRole } = useApp();
+  const { store, sidebarCollapsed, toggleSidebar, currentRole, staffSubRole } = useApp();
   const location = useLocation();
+
+  const isCashier = staffSubRole === 'cashier' && activeRoleCheck();
+
+  function activeRoleCheck() {
+    const resolved =
+      role ||
+      (location.pathname.startsWith('/admin')
+        ? 'platform_admin'
+        : currentRole || 'business_owner');
+    return resolved === 'business_owner';
+  }
+
+  const cashierAllowedIds = new Set([
+    'dashboard', 'billing', 'customers', 'payments', 'notifications', 'profile',
+  ]);
 
   const activeRole: UserRole =
     role ||
@@ -76,10 +102,10 @@ export const Sidebar: React.FC<SidebarProps> = ({ role }) => {
       default:
         return {
           title: store.name,
-          subtitle: 'BillFlow Pro',
-          iconBg: 'from-primary-500 to-indigo-600',
+          subtitle: isCashier ? 'Cashier View' : 'BillFlow Pro',
+          iconBg: isCashier ? 'from-emerald-500 to-teal-600' : 'from-primary-500 to-indigo-600',
           icon: Zap,
-          badge: 'STORE OWNER',
+          badge: isCashier ? 'CASHIER' : 'STORE OWNER',
         };
     }
   };
@@ -146,7 +172,9 @@ export const Sidebar: React.FC<SidebarProps> = ({ role }) => {
                 Main Menu
               </p>
             )}
-            {ownerMainMenu.map(item => (
+            {ownerMainMenu
+              .filter(item => !isCashier || cashierAllowedIds.has(item.id))
+              .map(item => (
               <SidebarNavItem
                 key={item.id}
                 item={item}
@@ -159,28 +187,34 @@ export const Sidebar: React.FC<SidebarProps> = ({ role }) => {
               />
             ))}
 
-            {!sidebarCollapsed && (
-              <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider px-2 mb-2 mt-4">
-                Finance & Reports
-              </p>
+            {!isCashier && (
+              <>
+                {!sidebarCollapsed && (
+                  <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider px-2 mb-2 mt-4">
+                    Finance & Reports
+                  </p>
+                )}
+                {sidebarCollapsed && <div className="h-px bg-white/10 my-2" />}
+                {ownerFinanceMenu.map(item => (
+                  <SidebarNavItem
+                    key={item.id}
+                    item={item}
+                    collapsed={sidebarCollapsed}
+                    active={location.pathname.startsWith(item.path)}
+                  />
+                ))}
+              </>
             )}
-            {sidebarCollapsed && <div className="h-px bg-white/10 my-2" />}
-            {ownerFinanceMenu.map(item => (
-              <SidebarNavItem
-                key={item.id}
-                item={item}
-                collapsed={sidebarCollapsed}
-                active={location.pathname.startsWith(item.path)}
-              />
-            ))}
 
             {!sidebarCollapsed && (
               <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider px-2 mb-2 mt-4">
-                Settings
+                {isCashier ? 'Account' : 'Management'}
               </p>
             )}
             {sidebarCollapsed && <div className="h-px bg-white/10 my-2" />}
-            {ownerSettingsMenu.map(item => (
+            {ownerSettingsMenu
+              .filter(item => !isCashier || cashierAllowedIds.has(item.id))
+              .map(item => (
               <SidebarNavItem
                 key={item.id}
                 item={item}

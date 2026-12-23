@@ -1,613 +1,648 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Building2, CheckCircle2, ChevronRight, ChevronLeft,
-  FileText, Sparkles, Package, Receipt, ArrowRight,
-  Shield, Printer, MapPin, Store,
+  MapPin, ShieldCheck, Upload, X, Store, Sparkles, ArrowRight,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { Button, Input, Select, Textarea } from '../components/ui';
+import { AuthAlert } from '../components/auth';
+
+const BUSINESS_TYPES = [
+  { label: 'Sole Proprietorship', value: 'proprietorship' },
+  { label: 'Partnership Firm', value: 'partnership' },
+  { label: 'Private Limited (Pvt. Ltd.)', value: 'pvt_ltd' },
+  { label: 'LLP (Limited Liability Partnership)', value: 'llp' },
+  { label: 'Public Limited Company', value: 'public_ltd' },
+  { label: 'One Person Company (OPC)', value: 'opc' },
+];
+
+const BUSINESS_CATEGORIES = [
+  { label: 'Retail Store & Supermarket', value: 'retail' },
+  { label: 'Wholesale & Distribution', value: 'wholesale' },
+  { label: 'Electronics & Hardware', value: 'electronics' },
+  { label: 'Apparel & Footwear', value: 'apparel' },
+  { label: 'Pharmacy & Healthcare', value: 'pharmacy' },
+  { label: 'Grocery & Kirana', value: 'grocery' },
+  { label: 'Services & Consulting', value: 'services' },
+  { label: 'Manufacturing', value: 'manufacturing' },
+];
+
+const INDIAN_STATES = [
+  'Andhra Pradesh', 'Assam', 'Bihar', 'Chhattisgarh', 'Delhi', 'Goa',
+  'Gujarat', 'Haryana', 'Himachal Pradesh', 'Jharkhand', 'Karnataka',
+  'Kerala', 'Madhya Pradesh', 'Maharashtra', 'Odisha', 'Punjab',
+  'Rajasthan', 'Tamil Nadu', 'Telangana', 'Uttar Pradesh', 'Uttarakhand',
+  'West Bengal',
+].map(s => ({ label: s, value: s }));
+
+const FINANCIAL_YEARS = [
+  { label: 'FY 2024–25 (Apr 2024 – Mar 2025)', value: '2024-25' },
+  { label: 'FY 2025–26 (Apr 2025 – Mar 2026)', value: '2025-26' },
+  { label: 'FY 2026–27 (Apr 2026 – Mar 2027)', value: '2026-27' },
+  { label: 'FY 2027–28 (Apr 2027 – Mar 2028)', value: '2027-28' },
+];
+
+const loadPendingRegistration = () => {
+  try {
+    const raw = sessionStorage.getItem('billing_pending_registration');
+    return raw ? (JSON.parse(raw) as { email?: string; phone?: string }) : {};
+  } catch {
+    return {};
+  }
+};
 
 export const OnboardingPage: React.FC = () => {
   const navigate = useNavigate();
-  const { store, updateStore, showToast } = useApp();
+  const { store, updateStore, updateGstSettings, updateInvoiceSettings, showToast } = useApp();
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const pending = loadPendingRegistration();
 
-  const [currentStep, setCurrentStep] = useState(1);
+  const [step, setStep] = useState(1);
+  const [submitting, setSubmitting] = useState(false);
+  const [errors, setErrors] = useState<Record<string, string>>({});
 
-  // Step 1: Store & GST Details
-  const [storeName, setStoreName] = useState(store.name || 'Kumar Enterprises');
-  const [tagline, setTagline] = useState(store.tagline || 'Quality Products & Reliable Service');
+  // Step 1: Business identity
+  const [businessName, setBusinessName] = useState(store.name || '');
+  const [businessType, setBusinessType] = useState('proprietorship');
+  const [businessCategory, setBusinessCategory] = useState('retail');
+  const [phone, setPhone] = useState(pending.phone || store.phone || '');
+  const [email, setEmail] = useState(pending.email || store.email || '');
+  const [logoPreview, setLogoPreview] = useState<string>(store.logo || '');
+
+  // Step 2: Tax & Financial year
   const [isGstRegistered, setIsGstRegistered] = useState(true);
-  const [gstin, setGstin] = useState(store.gstin || '29AABCK1234L1Z5');
-  const [address, setAddress] = useState(store.address || 'Shop #14, MG Road Commercial Complex');
-  const [city, setCity] = useState(store.city || 'Bengaluru');
-  const [state, setState] = useState(store.state || 'Karnataka');
-  const [pincode, setPincode] = useState(store.pincode || '560001');
-
-  // Step 2: Invoice & POS Preferences
-  const [invoicePrefix, setInvoicePrefix] = useState('INV-');
-  const [startingNumber, setStartingNumber] = useState('1001');
-  const [paperFormat, setPaperFormat] = useState<'a4' | 'thermal'>('a4');
+  const [gstin, setGstin] = useState(store.gstin || '');
+  const [financialYear, setFinancialYear] = useState('2026-27');
   const [currency] = useState('INR (₹)');
-  const [enableWhatsApp, setEnableWhatsApp] = useState(true);
+  const [invoicePrefix, setInvoicePrefix] = useState('INV-2026-');
 
-  // Step 3: Selected Plan
-  const [selectedPlan, setSelectedPlan] = useState<'starter' | 'growth' | 'enterprise'>('growth');
+  // Step 3: Address & Location
+  const [state, setState] = useState(store.state || 'Karnataka');
+  const [city, setCity] = useState(store.city || '');
+  const [address, setAddress] = useState(store.address || '');
+  const [pincode, setPincode] = useState(store.pincode || '');
 
   const steps = [
-    { num: 1, title: 'Store Profile', icon: Building2 },
-    { num: 2, title: 'Invoice & POS', icon: FileText },
-    { num: 3, title: 'Choose Plan', icon: Sparkles },
-    { num: 4, title: 'Ready to Launch', icon: CheckCircle2 },
+    { num: 1, title: 'Business Info', icon: Building2 },
+    { num: 2, title: 'GST & Preferences', icon: ShieldCheck },
+    { num: 3, title: 'Address', icon: MapPin },
+    { num: 4, title: 'Trial Activated', icon: Sparkles },
   ];
 
+  const handleLogoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      setErrors(prev => ({ ...prev, logo: 'Please upload a PNG, JPG, or SVG image.' }));
+      return;
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      setErrors(prev => ({ ...prev, logo: 'Logo file size must be under 2 MB.' }));
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      setLogoPreview(String(reader.result || ''));
+      setErrors(prev => ({ ...prev, logo: '' }));
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const validateStep = (targetStep: number): boolean => {
+    const errs: Record<string, string> = {};
+
+    if (targetStep === 1) {
+      if (!businessName.trim()) errs.businessName = 'Business name is required';
+      if (!businessType) errs.businessType = 'Select a business type';
+      if (!businessCategory) errs.businessCategory = 'Select a business category';
+      if (!phone.trim() || !/^\+?[\d\s-]{10,}$/.test(phone.trim())) {
+        errs.phone = 'Enter a valid 10-digit mobile number';
+      }
+      if (!email.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+        errs.email = 'Enter a valid business email address';
+      }
+    }
+
+    if (targetStep === 2) {
+      if (isGstRegistered) {
+        const clean = gstin.trim().toUpperCase();
+        if (!clean) {
+          errs.gstin = 'GSTIN is required when GST registration is enabled';
+        } else if (!/^[0-9A-Z]{15}$/.test(clean)) {
+          errs.gstin = 'GSTIN must be exactly 15 alphanumeric characters';
+        }
+      }
+      if (!financialYear) errs.financialYear = 'Select a financial year';
+    }
+
+    if (targetStep === 3) {
+      if (!state) errs.state = 'Select your state';
+      if (!city.trim()) errs.city = 'City is required';
+      if (!address.trim()) errs.address = 'Business address is required';
+      if (!pincode.trim() || !/^\d{6}$/.test(pincode.trim())) {
+        errs.pincode = 'Enter a valid 6-digit pincode';
+      }
+    }
+
+    setErrors(errs);
+    return Object.keys(errs).length === 0;
+  };
+
   const handleNext = () => {
-    if (currentStep < 4) {
-      setCurrentStep(prev => prev + 1);
+    if (validateStep(step)) {
+      setStep(prev => Math.min(4, prev + 1));
     }
   };
 
   const handleBack = () => {
-    if (currentStep > 1) {
-      setCurrentStep(prev => prev - 1);
-    }
+    setErrors({});
+    setStep(prev => Math.max(1, prev - 1));
   };
 
-  const handleFinish = (target: string = '/') => {
-    updateStore({
-      name: storeName,
-      tagline,
-      gstin: isGstRegistered ? gstin : '',
-      address,
-      city,
-      state,
-      pincode,
-    });
-    showToast('Store setup completed! Welcome to BillFlow Pro.', 'success');
-    navigate(target);
+  const trialStartStr = new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+  const trialExpiryStr = new Date(Date.now() + 14 * 86400000).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+
+  const handleCompleteSetup = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (step === 3) {
+      if (!validateStep(3)) return;
+      setSubmitting(true);
+      setTimeout(() => {
+        updateStore({
+          name: businessName.trim(),
+          phone: phone.trim(),
+          email: email.trim(),
+          gstin: isGstRegistered ? gstin.trim().toUpperCase() : '',
+          state,
+          city: city.trim(),
+          address: address.trim(),
+          pincode: pincode.trim(),
+          logo: logoPreview || undefined,
+        });
+        if (isGstRegistered) {
+          updateGstSettings({
+            gstin: gstin.trim().toUpperCase(),
+            businessState: state,
+          });
+        }
+        updateInvoiceSettings({ prefix: invoicePrefix.trim() || 'INV-2026-' });
+        sessionStorage.removeItem('billing_pending_registration');
+        setSubmitting(false);
+        setStep(4);
+        showToast('14-day free trial activated!', 'success');
+      }, 650);
+      return;
+    }
+
+    navigate('/', { replace: true });
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col justify-between py-8 px-4 sm:px-6 lg:px-8">
-      {/* Top Header */}
-      <div className="max-w-4xl mx-auto w-full mb-8">
-        <div className="flex items-center justify-between">
+    <div className="min-h-screen bg-slate-50 flex flex-col py-8 px-4 sm:px-6 lg:px-8 font-sans">
+      {/* Top Bar */}
+      <div className="max-w-3xl mx-auto w-full mb-7">
+        <div className="flex items-center justify-between gap-4">
           <div className="flex items-center gap-2.5">
             <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-primary-500 to-indigo-600 flex items-center justify-center text-white shadow-md">
-              <Store className="w-5 h-5" />
+              <Store className="w-5 h-5" aria-hidden="true" />
             </div>
             <div>
               <span className="text-xl font-black text-slate-900 tracking-tight">
                 Bill<span className="text-primary-600">Flow</span>
               </span>
-              <span className="ml-2 text-[10px] font-bold text-slate-400 bg-slate-200/60 px-2 py-0.5 rounded-full uppercase">
-                Setup Wizard
+              <span className="ml-2 text-[10px] font-bold text-slate-500 bg-slate-200/70 px-2 py-0.5 rounded-full uppercase">
+                Onboarding
               </span>
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => handleFinish('/')}
-            className="text-xs font-semibold text-slate-500 hover:text-slate-800 transition-colors"
-          >
-            Skip to Dashboard →
-          </button>
+          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-primary-50 border border-primary-100 text-primary-700 text-xs font-semibold">
+            <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+            <span className="hidden sm:inline">14-Day Free Trial Active</span>
+            <span className="sm:hidden">Trial Active</span>
+          </div>
         </div>
 
-        {/* Stepper Progress */}
-        <div className="mt-8">
-          <div className="grid grid-cols-4 gap-2 sm:gap-4">
-            {steps.map(step => {
-              const StepIcon = step.icon;
-              const isPast = currentStep > step.num;
-              const isCurrent = currentStep === step.num;
-
-              return (
-                <div key={step.num} className="flex flex-col items-center text-center">
-                  <div
-                    className={`w-9 h-9 sm:w-10 sm:h-10 rounded-2xl flex items-center justify-center font-bold text-xs sm:text-sm transition-all duration-200 ${
-                      isPast
-                        ? 'bg-emerald-500 text-white shadow-md shadow-emerald-500/20'
-                        : isCurrent
-                        ? 'bg-primary-600 text-white shadow-md shadow-primary-600/30 ring-4 ring-primary-100'
-                        : 'bg-white border border-slate-200 text-slate-400'
-                    }`}
-                  >
-                    {isPast ? <CheckCircle2 className="w-5 h-5" /> : <StepIcon className="w-4 h-4 sm:w-5 sm:h-5" />}
-                  </div>
-                  <span
-                    className={`mt-2 text-[11px] sm:text-xs font-bold truncate max-w-full ${
-                      isCurrent ? 'text-primary-700' : isPast ? 'text-slate-700' : 'text-slate-400'
-                    }`}
-                  >
-                    {step.title}
-                  </span>
+        {/* Stepper */}
+        <div className="mt-7 grid grid-cols-4 gap-2 sm:gap-3">
+          {steps.map(s => {
+            const StepIcon = s.icon;
+            const isPast = step > s.num;
+            const isCurrent = step === s.num;
+            return (
+              <div key={s.num} className="flex flex-col items-center text-center">
+                <div
+                  className={`w-10 h-10 rounded-2xl flex items-center justify-center transition-all duration-200 ${
+                    isPast
+                      ? 'bg-emerald-500 text-white shadow-md shadow-emerald-500/20'
+                      : isCurrent
+                      ? 'bg-primary-600 text-white shadow-md shadow-primary-600/30 ring-4 ring-primary-100'
+                      : 'bg-white border border-slate-200 text-slate-400'
+                  }`}
+                >
+                  {isPast ? (
+                    <CheckCircle2 className="w-5 h-5" aria-hidden="true" />
+                  ) : (
+                    <StepIcon className="w-4 h-4 sm:w-5 sm:h-5" aria-hidden="true" />
+                  )}
                 </div>
-              );
-            })}
-          </div>
+                <span
+                  className={`mt-2 text-xs font-bold ${
+                    isCurrent ? 'text-primary-700' : isPast ? 'text-slate-700' : 'text-slate-400'
+                  }`}
+                >
+                  {s.title}
+                </span>
+              </div>
+            );
+          })}
+        </div>
 
-          <div className="w-full bg-slate-200 h-1.5 rounded-full mt-4 overflow-hidden">
-            <div
-              className="bg-primary-600 h-full transition-all duration-300"
-              style={{ width: `${(currentStep / 4) * 100}%` }}
-            />
-          </div>
+        <div className="w-full bg-slate-200 h-1.5 rounded-full mt-4 overflow-hidden">
+          <div
+            className="bg-primary-600 h-full transition-all duration-300"
+            style={{ width: `${(step / 4) * 100}%` }}
+          />
         </div>
       </div>
 
-      {/* Main Card Container */}
+      {/* Main Card */}
       <div className="max-w-3xl mx-auto w-full flex-1">
-        <div className="bg-white rounded-3xl border border-slate-100 shadow-xl p-6 sm:p-10">
-          {/* STEP 1: Store Profile */}
-          {currentStep === 1 && (
-            <div className="space-y-6 animate-fade-in">
+        <form
+          onSubmit={handleCompleteSetup}
+          className="bg-white rounded-3xl border border-slate-200/80 shadow-xl p-6 sm:p-10"
+          noValidate
+        >
+          {/* STEP 1: Business Info & Logo */}
+          {step === 1 && (
+            <div className="space-y-5 animate-fade-in">
               <div>
-                <h2 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
-                  Business & GST Profile
-                </h2>
+                <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
+                  Business Information
+                </h1>
                 <p className="text-xs sm:text-sm text-slate-500 mt-1">
-                  Enter your business details as they should appear on customer invoices.
+                  Tell us about your business so we can personalize your invoices and reports.
                 </p>
               </div>
 
-              <div className="space-y-4">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-                      Business / Trade Name *
-                    </label>
-                    <input
-                      type="text"
-                      value={storeName}
-                      onChange={e => setStoreName(e.target.value)}
-                      placeholder="e.g. Kumar Enterprises"
-                      className="input-base text-sm"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-                      Store Tagline / Slogan
-                    </label>
-                    <input
-                      type="text"
-                      value={tagline}
-                      onChange={e => setTagline(e.target.value)}
-                      placeholder="e.g. Electronics & Hardware Store"
-                      className="input-base text-sm"
-                    />
-                  </div>
-                </div>
-
-                {/* GST Toggle */}
-                <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200/80 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <h4 className="text-xs font-bold text-slate-900 uppercase tracking-wider">
-                        GST Registered Business
-                      </h4>
-                      <p className="text-xs text-slate-500">
-                        Enable this if you have a GSTIN for tax invoice generation.
-                      </p>
-                    </div>
-                    <label className="relative inline-flex items-center cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={isGstRegistered}
-                        onChange={e => setIsGstRegistered(e.target.checked)}
-                        className="sr-only peer"
-                      />
-                      <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-primary-600" />
-                    </label>
-                  </div>
-
-                  {isGstRegistered && (
-                    <div className="pt-2 border-t border-slate-200/60">
-                      <label className="block text-xs font-bold text-slate-700 mb-1">
-                        15-Digit GSTIN *
-                      </label>
-                      <input
-                        type="text"
-                        value={gstin}
-                        onChange={e => setGstin(e.target.value.toUpperCase())}
-                        placeholder="29AABCK1234L1Z5"
-                        maxLength={15}
-                        className="input-base font-mono text-sm tracking-wider uppercase"
-                      />
-                    </div>
+              {/* Logo Upload */}
+              <div className="flex flex-col sm:flex-row sm:items-center gap-4 p-4 rounded-2xl bg-slate-50 border border-slate-200/80">
+                <div className="w-16 h-16 rounded-2xl bg-white border border-slate-200 flex items-center justify-center overflow-hidden shrink-0 shadow-sm">
+                  {logoPreview ? (
+                    <img src={logoPreview} alt="Business logo preview" className="w-full h-full object-contain" />
+                  ) : (
+                    <Building2 className="w-7 h-7 text-slate-400" aria-hidden="true" />
                   )}
                 </div>
 
-                {/* Address */}
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-                    Store Address
-                  </label>
-                  <div className="relative">
-                    <MapPin className="absolute left-3.5 top-3 w-4 h-4 text-slate-400" />
-                    <textarea
-                      rows={2}
-                      value={address}
-                      onChange={e => setAddress(e.target.value)}
-                      placeholder="Shop address, street, landmark"
-                      className="input-base pl-10 text-sm"
+                <div className="flex-1 min-w-0">
+                  <p className="text-xs font-bold text-slate-800">Business Logo (Optional)</p>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    PNG, JPG, or SVG up to 2 MB. Displayed on your GST invoices and receipts.
+                  </p>
+                  <div className="flex items-center gap-2 mt-2.5">
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept="image/png,image/jpeg,image/svg+xml,image/webp"
+                      onChange={handleLogoChange}
+                      className="hidden"
+                      aria-label="Upload business logo"
                     />
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      leftIcon={Upload}
+                      onClick={() => fileInputRef.current?.click()}
+                    >
+                      {logoPreview ? 'Replace Logo' : 'Upload Logo'}
+                    </Button>
+                    {logoPreview && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        leftIcon={X}
+                        onClick={() => {
+                          setLogoPreview('');
+                          if (fileInputRef.current) fileInputRef.current.value = '';
+                        }}
+                      >
+                        Remove
+                      </Button>
+                    )}
                   </div>
+                  {errors.logo && (
+                    <p role="alert" className="text-xs text-rose-600 mt-1.5 font-medium">
+                      {errors.logo}
+                    </p>
+                  )}
                 </div>
+              </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">City</label>
-                    <input
-                      type="text"
-                      value={city}
-                      onChange={e => setCity(e.target.value)}
-                      className="input-base text-sm"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">State</label>
-                    <input
-                      type="text"
-                      value={state}
-                      onChange={e => setState(e.target.value)}
-                      className="input-base text-sm"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">Pincode</label>
-                    <input
-                      type="text"
-                      value={pincode}
-                      onChange={e => setPincode(e.target.value)}
-                      className="input-base text-sm font-mono"
-                    />
-                  </div>
-                </div>
+              <Input
+                label="Business Name"
+                required
+                value={businessName}
+                onChange={e => {
+                  setBusinessName(e.target.value);
+                  setErrors(prev => ({ ...prev, businessName: '' }));
+                }}
+                placeholder="e.g. Kumar Enterprises"
+                error={errors.businessName}
+              />
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <Select
+                  label="Business Type"
+                  required
+                  value={businessType}
+                  onChange={e => setBusinessType(e.target.value)}
+                  options={BUSINESS_TYPES}
+                  error={errors.businessType}
+                />
+                <Select
+                  label="Business Category"
+                  required
+                  value={businessCategory}
+                  onChange={e => setBusinessCategory(e.target.value)}
+                  options={BUSINESS_CATEGORIES}
+                  error={errors.businessCategory}
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <Input
+                  label="Mobile Number"
+                  type="tel"
+                  required
+                  value={phone}
+                  onChange={e => {
+                    setPhone(e.target.value);
+                    setErrors(prev => ({ ...prev, phone: '' }));
+                  }}
+                  placeholder="+91 98765 43210"
+                  error={errors.phone}
+                />
+                <Input
+                  label="Business Email"
+                  type="email"
+                  required
+                  value={email}
+                  onChange={e => {
+                    setEmail(e.target.value);
+                    setErrors(prev => ({ ...prev, email: '' }));
+                  }}
+                  placeholder="billing@yourstore.in"
+                  error={errors.email}
+                />
               </div>
             </div>
           )}
 
-          {/* STEP 2: Invoice & POS Preferences */}
-          {currentStep === 2 && (
-            <div className="space-y-6 animate-fade-in">
+          {/* STEP 2: GST & Financial Year */}
+          {step === 2 && (
+            <div className="space-y-5 animate-fade-in">
               <div>
-                <h2 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
-                  Invoice & POS Preferences
-                </h2>
+                <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
+                  GST &amp; Financial Year
+                </h1>
                 <p className="text-xs sm:text-sm text-slate-500 mt-1">
-                  Customize numbering, print format, and delivery preferences.
+                  Configure tax compliance and your active accounting period.
                 </p>
               </div>
 
-              <div className="space-y-5">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {/* GST Registered Toggle */}
+              <div className="p-4 sm:p-5 bg-slate-50 rounded-2xl border border-slate-200/80 space-y-4">
+                <div className="flex items-center justify-between gap-4">
                   <div>
-                    <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-                      Invoice Prefix
-                    </label>
-                    <input
-                      type="text"
-                      value={invoicePrefix}
-                      onChange={e => setInvoicePrefix(e.target.value.toUpperCase())}
-                      placeholder="INV-"
-                      className="input-base font-mono text-sm uppercase"
-                    />
-                    <p className="text-[11px] text-slate-400 mt-1">
-                      Preview: <span className="font-mono font-bold text-slate-700">{invoicePrefix}{startingNumber}</span>
+                    <h3 className="text-sm font-bold text-slate-900">GST Registered Business</h3>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Enable this if your business has a valid 15-character GSTIN for tax invoicing.
                     </p>
                   </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={isGstRegistered}
+                    aria-label="GST Registered"
+                    onClick={() => {
+                      setIsGstRegistered(prev => !prev);
+                      setErrors(prev => ({ ...prev, gstin: '' }));
+                    }}
+                    className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200
+                      focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/40
+                      ${isGstRegistered ? 'bg-primary-600' : 'bg-slate-300'}`}
+                  >
+                    <span
+                      className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow transition duration-200
+                        ${isGstRegistered ? 'translate-x-5' : 'translate-x-0'}`}
+                    />
+                  </button>
+                </div>
 
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-                      Starting Invoice Number
-                    </label>
-                    <input
-                      type="number"
-                      value={startingNumber}
-                      onChange={e => setStartingNumber(e.target.value)}
-                      placeholder="1001"
-                      className="input-base font-mono text-sm"
+                {isGstRegistered && (
+                  <div className="pt-3 border-t border-slate-200/80 animate-fade-in">
+                    <Input
+                      label="GSTIN"
+                      required
+                      value={gstin}
+                      onChange={e => {
+                        setGstin(e.target.value.toUpperCase());
+                        setErrors(prev => ({ ...prev, gstin: '' }));
+                      }}
+                      placeholder="29AABCK1234L1Z5"
+                      maxLength={15}
+                      hint="15-character Goods and Services Tax Identification Number"
+                      className="font-mono uppercase tracking-wider"
+                      error={errors.gstin}
                     />
                   </div>
-                </div>
+                )}
+              </div>
 
-                {/* Print Layout Format */}
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
-                    Default Printing Format
-                  </label>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <button
-                      type="button"
-                      onClick={() => setPaperFormat('a4')}
-                      className={`p-4 rounded-2xl border text-left flex items-start gap-3 transition-all cursor-pointer ${
-                        paperFormat === 'a4'
-                          ? 'border-primary-600 bg-primary-50/40 ring-2 ring-primary-100 shadow-sm'
-                          : 'border-slate-200 hover:border-slate-300'
-                      }`}
-                    >
-                      <div className="w-9 h-9 rounded-xl bg-primary-100 text-primary-700 flex items-center justify-center shrink-0">
-                        <FileText className="w-5 h-5" />
-                      </div>
-                      <div>
-                        <h4 className="text-xs font-bold text-slate-900">Standard A4 / A5</h4>
-                        <p className="text-[11px] text-slate-500 mt-0.5">
-                          Professional GST tax invoice with full tax breakup tables.
-                        </p>
-                      </div>
-                    </button>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <Select
+                  label="Financial Year"
+                  required
+                  value={financialYear}
+                  onChange={e => setFinancialYear(e.target.value)}
+                  options={FINANCIAL_YEARS}
+                  error={errors.financialYear}
+                />
+                <Input label="Default Currency" value={currency} disabled />
+                <Input
+                  label="Invoice Prefix"
+                  value={invoicePrefix}
+                  onChange={e => setInvoicePrefix(e.target.value.toUpperCase())}
+                  placeholder="INV-2026-"
+                  className="font-mono uppercase"
+                />
+              </div>
 
-                    <button
-                      type="button"
-                      onClick={() => setPaperFormat('thermal')}
-                      className={`p-4 rounded-2xl border text-left flex items-start gap-3 transition-all cursor-pointer ${
-                        paperFormat === 'thermal'
-                          ? 'border-primary-600 bg-primary-50/40 ring-2 ring-primary-100 shadow-sm'
-                          : 'border-slate-200 hover:border-slate-300'
-                      }`}
-                    >
-                      <div className="w-9 h-9 rounded-xl bg-indigo-100 text-indigo-700 flex items-center justify-center shrink-0">
-                        <Printer className="w-5 h-5" />
-                      </div>
-                      <div>
-                        <h4 className="text-xs font-bold text-slate-900">Thermal POS (3-Inch)</h4>
-                        <p className="text-[11px] text-slate-500 mt-0.5">
-                          Compact roll receipts ideal for fast retail counter checkout.
-                        </p>
-                      </div>
-                    </button>
-                  </div>
-                </div>
+              <AuthAlert variant="info">
+                You can update GST rates, tax schemes, and invoice prefixes anytime later from <strong>Settings</strong>.
+              </AuthAlert>
+            </div>
+          )}
 
-                {/* Communication */}
-                <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200/80 flex items-center justify-between">
-                  <div>
-                    <h4 className="text-xs font-bold text-slate-900">
-                      WhatsApp Invoice Sharing
-                    </h4>
-                    <p className="text-xs text-slate-500">
-                      Enable one-click invoice PDF dispatch via WhatsApp API simulation.
-                    </p>
-                  </div>
-                  <input
-                    type="checkbox"
-                    checked={enableWhatsApp}
-                    onChange={e => setEnableWhatsApp(e.target.checked)}
-                    className="rounded border-slate-300 text-primary-600 focus:ring-primary-500 w-4 h-4"
-                  />
-                </div>
+          {/* STEP 3: Address & Location */}
+          {step === 3 && (
+            <div className="space-y-5 animate-fade-in">
+              <div>
+                <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
+                  Business Address
+                </h1>
+                <p className="text-xs sm:text-sm text-slate-500 mt-1">
+                  This address appears on your tax invoices and determines intra-state vs inter-state GST.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <Select
+                  label="State"
+                  required
+                  value={state}
+                  onChange={e => {
+                    setState(e.target.value);
+                    setErrors(prev => ({ ...prev, state: '' }));
+                  }}
+                  options={INDIAN_STATES}
+                  error={errors.state}
+                />
+
+                <Input
+                  label="City"
+                  required
+                  value={city}
+                  onChange={e => {
+                    setCity(e.target.value);
+                    setErrors(prev => ({ ...prev, city: '' }));
+                  }}
+                  placeholder="e.g. Bengaluru"
+                  error={errors.city}
+                />
+              </div>
+
+              <Textarea
+                label="Address"
+                required
+                rows={3}
+                value={address}
+                onChange={e => {
+                  setAddress(e.target.value);
+                  setErrors(prev => ({ ...prev, address: '' }));
+                }}
+                placeholder="Shop number, street name, building, landmark"
+                error={errors.address}
+              />
+
+              <div className="sm:max-w-[200px]">
+                <Input
+                  label="Pincode"
+                  required
+                  value={pincode}
+                  onChange={e => {
+                    setPincode(e.target.value.replace(/\D/g, '').slice(0, 6));
+                    setErrors(prev => ({ ...prev, pincode: '' }));
+                  }}
+                  placeholder="560001"
+                  maxLength={6}
+                  inputMode="numeric"
+                  className="font-mono"
+                  error={errors.pincode}
+                />
               </div>
             </div>
           )}
 
-          {/* STEP 3: Choose Plan */}
-          {currentStep === 3 && (
-            <div className="space-y-6 animate-fade-in">
-              <div>
-                <h2 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
-                  Select Your Subscription Tier
-                </h2>
-                <p className="text-xs sm:text-sm text-slate-500 mt-1">
-                  Start with a 14-day free trial on any plan. You can change or cancel anytime.
-                </p>
+          {/* STEP 4: Trial Activation Welcome Screen */}
+          {step === 4 && (
+            <div className="text-center py-4 space-y-5 animate-fade-in">
+              <div className="w-16 h-16 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-600 flex items-center justify-center mx-auto shadow-sm">
+                <CheckCircle2 className="w-8 h-8" aria-hidden="true" />
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                {/* Starter */}
-                <div
-                  onClick={() => setSelectedPlan('starter')}
-                  className={`p-5 rounded-2xl border transition-all cursor-pointer flex flex-col justify-between ${
-                    selectedPlan === 'starter'
-                      ? 'border-primary-600 bg-primary-50/30 ring-2 ring-primary-100 shadow-md'
-                      : 'border-slate-200 hover:border-slate-300'
-                  }`}
-                >
-                  <div>
-                    <h4 className="font-bold text-slate-900 text-sm">Starter</h4>
-                    <p className="text-xs text-slate-500 mt-0.5">For boutique shops</p>
-                    <div className="mt-3">
-                      <span className="text-2xl font-black text-slate-900">₹999</span>
-                      <span className="text-xs text-slate-500"> /mo</span>
-                    </div>
-                    <ul className="mt-4 space-y-2 text-xs text-slate-600">
-                      <li className="flex items-center gap-1.5">✓ 100 Invoices/mo</li>
-                      <li className="flex items-center gap-1.5">✓ 50 Products</li>
-                      <li className="flex items-center gap-1.5">✓ 1 Staff seat</li>
-                    </ul>
-                  </div>
-                  <div className="mt-5">
-                    <span
-                      className={`block w-full py-2 text-center text-xs font-bold rounded-xl ${
-                        selectedPlan === 'starter'
-                          ? 'bg-primary-600 text-white'
-                          : 'bg-slate-100 text-slate-700'
-                      }`}
-                    >
-                      {selectedPlan === 'starter' ? 'Selected' : 'Choose Starter'}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Growth */}
-                <div
-                  onClick={() => setSelectedPlan('growth')}
-                  className={`relative p-5 rounded-2xl border transition-all cursor-pointer flex flex-col justify-between ${
-                    selectedPlan === 'growth'
-                      ? 'border-primary-600 bg-primary-50/50 ring-2 ring-primary-200 shadow-xl'
-                      : 'border-slate-200 hover:border-slate-300'
-                  }`}
-                >
-                  <div className="absolute -top-3 left-1/2 -translate-x-1/2 bg-gradient-to-r from-primary-600 to-indigo-600 text-white text-[10px] font-black uppercase tracking-wider px-2.5 py-0.5 rounded-full shadow-sm">
-                    Recommended
-                  </div>
-                  <div>
-                    <h4 className="font-bold text-slate-900 text-sm">Growth</h4>
-                    <p className="text-xs text-slate-500 mt-0.5">For growing stores</p>
-                    <div className="mt-3">
-                      <span className="text-2xl font-black text-slate-900">₹2,499</span>
-                      <span className="text-xs text-slate-500"> /mo</span>
-                    </div>
-                    <ul className="mt-4 space-y-2 text-xs text-slate-600">
-                      <li className="flex items-center gap-1.5 font-bold text-slate-800">✓ Unlimited Invoices</li>
-                      <li className="flex items-center gap-1.5">✓ 5,000 Products</li>
-                      <li className="flex items-center gap-1.5">✓ 5 Staff logins</li>
-                      <li className="flex items-center gap-1.5">✓ Full GST compliance</li>
-                    </ul>
-                  </div>
-                  <div className="mt-5">
-                    <span
-                      className={`block w-full py-2 text-center text-xs font-bold rounded-xl ${
-                        selectedPlan === 'growth'
-                          ? 'bg-primary-600 text-white shadow-md'
-                          : 'bg-slate-100 text-slate-700'
-                      }`}
-                    >
-                      {selectedPlan === 'growth' ? 'Selected' : 'Choose Growth'}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Enterprise */}
-                <div
-                  onClick={() => setSelectedPlan('enterprise')}
-                  className={`p-5 rounded-2xl border transition-all cursor-pointer flex flex-col justify-between ${
-                    selectedPlan === 'enterprise'
-                      ? 'border-primary-600 bg-primary-50/30 ring-2 ring-primary-100 shadow-md'
-                      : 'border-slate-200 hover:border-slate-300'
-                  }`}
-                >
-                  <div>
-                    <h4 className="font-bold text-slate-900 text-sm">Enterprise</h4>
-                    <p className="text-xs text-slate-500 mt-0.5">Multi-branch stores</p>
-                    <div className="mt-3">
-                      <span className="text-2xl font-black text-slate-900">₹5,999</span>
-                      <span className="text-xs text-slate-500"> /mo</span>
-                    </div>
-                    <ul className="mt-4 space-y-2 text-xs text-slate-600">
-                      <li className="flex items-center gap-1.5 font-bold text-slate-800">✓ Unlimited Everything</li>
-                      <li className="flex items-center gap-1.5">✓ Multi-branch tracking</li>
-                      <li className="flex items-center gap-1.5">✓ 50 Staff seats</li>
-                      <li className="flex items-center gap-1.5">✓ Dedicated manager</li>
-                    </ul>
-                  </div>
-                  <div className="mt-5">
-                    <span
-                      className={`block w-full py-2 text-center text-xs font-bold rounded-xl ${
-                        selectedPlan === 'enterprise'
-                          ? 'bg-primary-600 text-white'
-                          : 'bg-slate-100 text-slate-700'
-                      }`}
-                    >
-                      {selectedPlan === 'enterprise' ? 'Selected' : 'Choose Enterprise'}
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              <div className="p-3 bg-emerald-50 rounded-xl border border-emerald-100 text-emerald-800 text-xs flex items-center gap-2">
-                <Shield className="w-4 h-4 text-emerald-600 shrink-0" />
-                <span>
-                  14-Day Free Trial activated. You will not be charged today. Manage or upgrade in Subscription settings.
+              <div className="space-y-1.5">
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-primary-50 border border-primary-100 text-primary-700 text-xs font-bold">
+                  <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+                  14-Day Free Trial Activated
                 </span>
-              </div>
-            </div>
-          )}
-
-          {/* STEP 4: Ready to Launch */}
-          {currentStep === 4 && (
-            <div className="space-y-6 text-center animate-fade-in py-4">
-              <div className="w-16 h-16 rounded-3xl bg-emerald-100 text-emerald-600 flex items-center justify-center mx-auto shadow-lg shadow-emerald-500/20">
-                <CheckCircle2 className="w-8 h-8" />
-              </div>
-
-              <div>
-                <h2 className="text-2xl font-black text-slate-900 tracking-tight">
-                  You're Ready to Bill!
-                </h2>
-                <p className="text-xs sm:text-sm text-slate-500 max-w-md mx-auto mt-1">
-                  Your store <span className="font-bold text-slate-800">{storeName}</span> has been configured with GST compliance and starting invoice prefix <span className="font-mono font-bold text-slate-800">{invoicePrefix}</span>.
+                <h1 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight pt-1">
+                  Welcome to BillFlow Pro!
+                </h1>
+                <p className="text-xs sm:text-sm text-slate-500 max-w-md mx-auto leading-relaxed">
+                  <strong>{businessName || 'Your business'}</strong> is all set up with the Growth Plan free trial.
                 </p>
               </div>
 
-              {/* Quick actions grid */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 max-w-xl mx-auto pt-2">
-                <button
-                  type="button"
-                  onClick={() => handleFinish('/billing/create')}
-                  className="p-4 bg-slate-50 hover:bg-primary-50/50 rounded-2xl border border-slate-200 hover:border-primary-300 text-left transition-all cursor-pointer group"
-                >
-                  <Receipt className="w-6 h-6 text-primary-600 mb-2 group-hover:scale-110 transition-transform" />
-                  <h4 className="text-xs font-bold text-slate-900">Create First Bill</h4>
-                  <p className="text-[11px] text-slate-500 mt-0.5">Issue your first GST invoice</p>
-                </button>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-md mx-auto text-left p-4 rounded-2xl bg-slate-50 border border-slate-200 text-xs">
+                <div>
+                  <p className="text-slate-400">Trial Start Date</p>
+                  <p className="font-bold text-slate-900 mt-0.5">{trialStartStr}</p>
+                </div>
+                <div>
+                  <p className="text-slate-400">Trial Expiry Date</p>
+                  <p className="font-bold text-primary-700 mt-0.5">{trialExpiryStr}</p>
+                </div>
+              </div>
 
-                <button
-                  type="button"
-                  onClick={() => handleFinish('/inventory')}
-                  className="p-4 bg-slate-50 hover:bg-primary-50/50 rounded-2xl border border-slate-200 hover:border-primary-300 text-left transition-all cursor-pointer group"
-                >
-                  <Package className="w-6 h-6 text-indigo-600 mb-2 group-hover:scale-110 transition-transform" />
-                  <h4 className="text-xs font-bold text-slate-900">Add Products</h4>
-                  <p className="text-[11px] text-slate-500 mt-0.5">Setup your stock inventory</p>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => handleFinish('/subscription')}
-                  className="p-4 bg-slate-50 hover:bg-primary-50/50 rounded-2xl border border-slate-200 hover:border-primary-300 text-left transition-all cursor-pointer group"
-                >
-                  <Sparkles className="w-6 h-6 text-amber-500 mb-2 group-hover:scale-110 transition-transform" />
-                  <h4 className="text-xs font-bold text-slate-900">View Subscription</h4>
-                  <p className="text-[11px] text-slate-500 mt-0.5">Manage trial & plan perks</p>
-                </button>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-w-md mx-auto text-left text-xs text-slate-700">
+                {[
+                  'Unlimited GST invoicing',
+                  'Inventory & stock tracking',
+                  'Customer & supplier ledgers',
+                  'GSTR-1 & GSTR-3B reports',
+                ].map(feat => (
+                  <div key={feat} className="flex items-center gap-2 p-2.5 rounded-xl bg-white border border-slate-100">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
+                    <span className="font-medium">{feat}</span>
+                  </div>
+                ))}
               </div>
             </div>
           )}
 
-          {/* Navigation Controls */}
-          <div className="flex items-center justify-between pt-6 border-t border-slate-100 mt-8">
-            {currentStep > 1 ? (
-              <button
-                type="button"
-                onClick={handleBack}
-                className="btn-secondary py-2 px-4 text-xs font-semibold gap-1.5 cursor-pointer"
-              >
-                <ChevronLeft className="w-4 h-4" />
-                <span>Back</span>
-              </button>
+          {/* Footer Navigation */}
+          <div className="flex items-center justify-between pt-6 mt-8 border-t border-slate-100">
+            {step > 1 && step < 4 ? (
+              <Button variant="secondary" leftIcon={ChevronLeft} onClick={handleBack} disabled={submitting}>
+                Back
+              </Button>
             ) : (
               <div />
             )}
 
-            {currentStep < 4 ? (
-              <button
-                type="button"
-                onClick={handleNext}
-                className="btn-primary py-2.5 px-5 text-xs font-bold gap-2 shadow-md cursor-pointer"
+            {step < 3 ? (
+              <Button rightIcon={ChevronRight} onClick={handleNext}>
+                Save and Continue
+              </Button>
+            ) : step === 3 ? (
+              <Button
+                type="submit"
+                size="lg"
+                isLoading={submitting}
+                loadingText="Activating trial..."
+                rightIcon={ArrowRight}
               >
-                <span>Continue</span>
-                <ChevronRight className="w-4 h-4" />
-              </button>
+                Save &amp; Activate Trial
+              </Button>
             ) : (
-              <button
-                type="button"
-                onClick={() => handleFinish('/')}
-                className="btn-primary py-2.5 px-6 text-xs font-bold gap-2 shadow-lg shadow-primary-600/30 cursor-pointer"
+              <Button
+                type="submit"
+                size="lg"
+                rightIcon={ArrowRight}
               >
-                <span>Go to Store Dashboard</span>
-                <ArrowRight className="w-4 h-4" />
-              </button>
+                Continue to Dashboard
+              </Button>
             )}
           </div>
-        </div>
+        </form>
       </div>
 
-      {/* Footer */}
-      <div className="max-w-4xl mx-auto w-full text-center text-xs text-slate-400 mt-8">
-        BillFlow SaaS • Complete Billing & POS Platform
-      </div>
+      <p className="max-w-3xl mx-auto w-full text-center text-xs text-slate-400 mt-7">
+        © 2026 BillFlow Pro · Complete Billing &amp; POS Platform
+      </p>
     </div>
   );
 };

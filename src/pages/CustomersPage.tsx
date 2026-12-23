@@ -1,12 +1,12 @@
 import React, { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import {
-  Search, Plus, Phone, Mail, MapPin, ShoppingBag,
-  IndianRupee, Edit2, Eye, Filter, Download, Trash2,
+  Search, Plus, Download, Trash2, Edit2, Eye,
   CreditCard, Clock, AlertTriangle, CheckCircle2, User,
-  Building2, ArrowUpDown, ChevronRight, X
+  X, MessageCircle, Power,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { Pagination } from '../components/ui';
 import type { Customer } from '../types';
 import { CustomerFormModal } from '../components/customer/CustomerFormModal';
 import { CustomerPaymentModal } from '../components/customer/CustomerPaymentModal';
@@ -17,7 +17,11 @@ export const CustomersPage: React.FC = () => {
 
   const [search, setSearch] = useState('');
   const [tabFilter, setTabFilter] = useState<'all' | 'outstanding' | 'active' | 'inactive'>('all');
-  const [sortBy, setSortBy] = useState<'outstanding' | 'purchases' | 'name' | 'recent'>('outstanding');
+  const [sortBy, setSortBy] = useState<
+    'outstanding_desc' | 'outstanding_asc' | 'newest' | 'oldest' | 'recent' | 'purchases' | 'name'
+  >('outstanding_desc');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
   const [showAddModal, setShowAddModal] = useState(false);
   const [editingCustomer, setEditingCustomer] = useState<Customer | null>(null);
   const [paymentCustomer, setPaymentCustomer] = useState<Customer | null>(null);
@@ -31,17 +35,24 @@ export const CustomersPage: React.FC = () => {
     return new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
   };
 
-  // Compute live customer metrics derived from actual store invoices
+  // Compute live customer metrics derived from actual invoices, payments & credit notes
   const customerLedgers = customers.map(c => {
     const custInvs = invoices.filter(
       i => i.customerId === c.id || (i.customerName && i.customerName.toLowerCase() === c.name.toLowerCase())
     );
-    const activeInvs = custInvs.filter(i => i.status !== 'cancelled');
-    const totalPurchases = activeInvs.length > 0 ? activeInvs.reduce((sum, i) => sum + i.total, 0) : (c.totalSpent || 0);
-    const amountPaid = activeInvs.length > 0 ? activeInvs.reduce((sum, i) => sum + i.paid, 0) : (c.totalSpent || 0);
-    const outstandingAmount = activeInvs.length > 0 ? activeInvs.reduce((sum, i) => sum + i.balance, 0) : 0;
+    const activeInvs = custInvs.filter(i => i.status !== 'cancelled' && i.status !== 'draft');
+    const creditNoteTotal = activeInvs.reduce(
+      (sum, i) => sum + (i.salesReturns || []).reduce((rSum, sr) => rSum + (sr.totalRefund || 0), 0),
+      0
+    );
+    const grossPurchases = activeInvs.reduce((sum, i) => sum + i.total, 0);
+    const totalPurchases = Math.max(0, grossPurchases - creditNoteTotal);
+    const amountPaid = activeInvs.reduce((sum, i) => sum + i.paid, 0);
+    const outstandingAmount = Math.max(0, activeInvs.reduce((sum, i) => sum + i.balance, 0) - creditNoteTotal);
     const pendingInvs = activeInvs.filter(i => i.balance > 0);
-    const lastPurchase = activeInvs.length > 0 ? activeInvs[0].date : c.lastPurchase;
+    const lastPurchase = activeInvs.length > 0
+      ? [...activeInvs].sort((a, b) => b.date.localeCompare(a.date))[0].date
+      : c.lastPurchase;
 
     return {
       customer: c,
@@ -51,6 +62,7 @@ export const CustomersPage: React.FC = () => {
       pendingCount: pendingInvs.length,
       lastPurchase,
       invoices: custInvs,
+      hasHistory: custInvs.length > 0,
     };
   });
 
@@ -80,11 +92,31 @@ export const CustomersPage: React.FC = () => {
 
   // Sort logic
   filtered.sort((a, b) => {
-    if (sortBy === 'outstanding') return b.outstandingAmount - a.outstandingAmount;
+    if (sortBy === 'outstanding_desc') return b.outstandingAmount - a.outstandingAmount;
+    if (sortBy === 'outstanding_asc') return a.outstandingAmount - b.outstandingAmount;
     if (sortBy === 'purchases') return b.totalPurchases - a.totalPurchases;
     if (sortBy === 'name') return a.customer.name.localeCompare(b.customer.name);
-    return new Date(b.lastPurchase).getTime() - new Date(a.lastPurchase).getTime();
+    if (sortBy === 'newest') return (b.customer.createdAt || '').localeCompare(a.customer.createdAt || '');
+    if (sortBy === 'oldest') return (a.customer.createdAt || '').localeCompare(b.customer.createdAt || '');
+    return new Date(b.lastPurchase || 0).getTime() - new Date(a.lastPurchase || 0).getTime();
   });
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const safePage = Math.min(currentPage, totalPages);
+  const paginatedRows = filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
+
+  const handleToggleActive = (c: Customer) => {
+    const nextStatus = c.status === 'active' ? 'inactive' : 'active';
+    updateCustomer({ ...c, status: nextStatus });
+    showToast(`${c.name} marked as ${nextStatus}.`);
+  };
+
+  const handleSendReminder = (c: Customer, due: number) => {
+    const digits = c.phone.replace(/[^\d]/g, '');
+    const msg = `Hi ${c.name}, gentle reminder that your pending balance is ${formatCurr(due)}. Kindly arrange payment at your convenience. Thank you!`;
+    window.open(`https://wa.me/${digits}?text=${encodeURIComponent(msg)}`, '_blank', 'noopener,noreferrer');
+    showToast(`Opened payment reminder for ${c.name}.`);
+  };
 
   // Export CSV handler
   const handleExportCSV = () => {
@@ -231,13 +263,16 @@ export const CustomersPage: React.FC = () => {
             <span className="text-slate-400 font-medium">Sort by:</span>
             <select
               value={sortBy}
-              onChange={e => setSortBy(e.target.value as any)}
+              onChange={e => { setSortBy(e.target.value as any); setCurrentPage(1); }}
               className="bg-white border border-slate-200 rounded-xl px-2.5 py-1.5 font-medium text-slate-700 outline-none text-xs"
             >
-              <option value="outstanding">Highest Outstanding</option>
+              <option value="outstanding_desc">Highest Outstanding</option>
+              <option value="outstanding_asc">Lowest Outstanding</option>
+              <option value="newest">Newest Customers</option>
+              <option value="oldest">Oldest Customers</option>
+              <option value="recent">Recently Purchased</option>
               <option value="purchases">Total Purchases</option>
               <option value="name">Name (A - Z)</option>
-              <option value="recent">Recently Active</option>
             </select>
           </div>
         </div>
@@ -279,7 +314,7 @@ export const CustomersPage: React.FC = () => {
             </tr>
           </thead>
           <tbody>
-            {filtered.map(l => {
+            {paginatedRows.map(l => {
               const c = l.customer;
               return (
                 <tr key={c.id} className="hover:bg-slate-50/70 transition-colors">
@@ -399,14 +434,36 @@ export const CustomersPage: React.FC = () => {
                         <Edit2 className="w-4 h-4" />
                       </button>
 
-                      {/* Delete */}
+                      {/* Send reminder if outstanding */}
+                      {l.outstandingAmount > 0 && (
+                        <button
+                          onClick={() => handleSendReminder(c, l.outstandingAmount)}
+                          title="Send Outstanding Reminder"
+                          className="p-1.5 text-amber-600 hover:bg-amber-50 rounded-lg transition-colors"
+                        >
+                          <MessageCircle className="w-4 h-4" />
+                        </button>
+                      )}
+
+                      {/* Deactivate / Reactivate */}
                       <button
-                        onClick={() => setDeleteTarget(c)}
-                        title="Delete customer"
-                        className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                        onClick={() => handleToggleActive(c)}
+                        title={c.status === 'active' ? 'Deactivate customer' : 'Reactivate customer'}
+                        className="p-1.5 text-slate-500 hover:text-amber-700 hover:bg-amber-50 rounded-lg transition-colors"
                       >
-                        <Trash2 className="w-4 h-4" />
+                        <Power className="w-4 h-4" />
                       </button>
+
+                      {/* Delete only if no transaction history */}
+                      {!l.hasHistory && (
+                        <button
+                          onClick={() => setDeleteTarget(c)}
+                          title="Delete customer"
+                          className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      )}
                     </div>
                   </td>
                 </tr>
@@ -424,11 +481,24 @@ export const CustomersPage: React.FC = () => {
             )}
           </tbody>
         </table>
+        {filtered.length > 0 && (
+          <div className="px-4 py-3 border-t border-slate-100">
+            <Pagination
+              currentPage={safePage}
+              totalItems={filtered.length}
+              pageSize={pageSize}
+              pageSizeOptions={[10, 25, 50, 100]}
+              onPageChange={setCurrentPage}
+              onPageSizeChange={size => { setPageSize(size); setCurrentPage(1); }}
+              itemLabel="customers"
+            />
+          </div>
+        )}
       </div>
 
       {/* Customer List (Mobile Cards for 375x667) */}
       <div className="lg:hidden space-y-3">
-        {filtered.map(l => {
+        {paginatedRows.map(l => {
           const c = l.customer;
           return (
             <div

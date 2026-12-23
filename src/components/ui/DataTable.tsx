@@ -1,7 +1,9 @@
-import React, { useState, useMemo } from 'react';
-import { ChevronUp, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
+import React, { useState, useMemo, useEffect } from 'react';
+import { ChevronUp, ChevronDown } from 'lucide-react';
 import EmptyState from './EmptyState';
+import ErrorState from './ErrorState';
 import LoadingState from './LoadingState';
+import Pagination from './Pagination';
 
 export interface Column<T> {
   key: string;
@@ -17,11 +19,14 @@ export interface DataTableProps<T> {
   columns: Column<T>[];
   keyExtractor: (item: T) => string;
   isLoading?: boolean;
+  error?: string;
+  onRetry?: () => void;
   emptyTitle?: string;
   emptyDescription?: string;
   onEmptyAction?: () => void;
   emptyActionLabel?: string;
   pageSize?: number;
+  pageSizeOptions?: number[];
   enablePagination?: boolean;
   selectable?: boolean;
   selectedKeys?: string[];
@@ -36,11 +41,14 @@ export function DataTable<T extends Record<string, any>>({
   columns,
   keyExtractor,
   isLoading = false,
+  error,
+  onRetry,
   emptyTitle = 'No records found',
   emptyDescription = 'There are no items to display at this time.',
   onEmptyAction,
   emptyActionLabel,
-  pageSize = 10,
+  pageSize: initialPageSize = 10,
+  pageSizeOptions,
   enablePagination = true,
   selectable = false,
   selectedKeys = [],
@@ -50,8 +58,13 @@ export function DataTable<T extends Record<string, any>>({
   onRowClick,
 }: DataTableProps<T>) {
   const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(initialPageSize);
   const [sortKey, setSortKey] = useState<string | null>(null);
   const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('asc');
+
+  useEffect(() => {
+    setPageSize(initialPageSize);
+  }, [initialPageSize]);
 
   // Sorting logic
   const handleSort = (key: string) => {
@@ -86,11 +99,19 @@ export function DataTable<T extends Record<string, any>>({
 
   // Pagination logic
   const totalPages = Math.max(1, Math.ceil(sortedData.length / pageSize));
+  const safePage = Math.min(currentPage, totalPages);
+
+  useEffect(() => {
+    if (currentPage > totalPages) {
+      setCurrentPage(totalPages);
+    }
+  }, [currentPage, totalPages]);
+
   const paginatedData = useMemo(() => {
     if (!enablePagination) return sortedData;
-    const start = (currentPage - 1) * pageSize;
+    const start = (safePage - 1) * pageSize;
     return sortedData.slice(start, start + pageSize);
-  }, [sortedData, currentPage, pageSize, enablePagination]);
+  }, [sortedData, safePage, pageSize, enablePagination]);
 
   // Selection logic
   const allCurrentSelected = paginatedData.length > 0 && paginatedData.every(item => selectedKeys.includes(keyExtractor(item)));
@@ -118,6 +139,10 @@ export function DataTable<T extends Record<string, any>>({
 
   if (isLoading) {
     return <LoadingState variant="table-skeleton" rows={5} />;
+  }
+
+  if (error) {
+    return <ErrorState message={error} onRetry={onRetry} className={className} />;
   }
 
   if (data.length === 0) {
@@ -150,7 +175,7 @@ export function DataTable<T extends Record<string, any>>({
 
       {/* Desktop / Tablet Table View */}
       <div
-        className={`bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-2xs ${
+        className={`bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm ${
           renderMobileCard ? 'hidden sm:block' : 'block'
         }`}
       >
@@ -171,23 +196,30 @@ export function DataTable<T extends Record<string, any>>({
                 )}
                 {columns.map(col => {
                   const isSorted = sortKey === col.key;
+                  const ariaSort = col.sortable
+                    ? isSorted
+                      ? sortDirection === 'asc'
+                        ? 'ascending'
+                        : 'descending'
+                      : 'none'
+                    : undefined;
                   return (
                     <th
                       key={col.key}
-                      onClick={() => col.sortable && handleSort(col.key)}
+                      aria-sort={ariaSort}
                       className={`py-3.5 px-4 whitespace-nowrap ${
-                        col.sortable ? 'cursor-pointer select-none hover:text-slate-800' : ''
-                      } ${col.align === 'right' ? 'text-right' : col.align === 'center' ? 'text-center' : 'text-left'} ${
-                        col.className || ''
-                      }`}
+                        col.align === 'right' ? 'text-right' : col.align === 'center' ? 'text-center' : 'text-left'
+                      } ${col.className || ''}`}
                     >
-                      <div
-                        className={`inline-flex items-center gap-1.5 ${
-                          col.align === 'right' ? 'justify-end' : col.align === 'center' ? 'justify-center' : ''
-                        }`}
-                      >
-                        <span>{col.header}</span>
-                        {col.sortable && (
+                      {col.sortable ? (
+                        <button
+                          type="button"
+                          onClick={() => handleSort(col.key)}
+                          className={`inline-flex items-center gap-1.5 uppercase tracking-wider font-bold text-slate-500 hover:text-slate-800 transition-colors cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/40 ${
+                            col.align === 'right' ? 'justify-end' : col.align === 'center' ? 'justify-center' : ''
+                          }`}
+                        >
+                          <span>{col.header}</span>
                           <span className="text-slate-400">
                             {isSorted ? (
                               sortDirection === 'asc' ? (
@@ -199,8 +231,10 @@ export function DataTable<T extends Record<string, any>>({
                               <ChevronUp className="w-3 h-3 opacity-30" />
                             )}
                           </span>
-                        )}
-                      </div>
+                        </button>
+                      ) : (
+                        <span>{col.header}</span>
+                      )}
                     </th>
                   );
                 })}
@@ -253,65 +287,33 @@ export function DataTable<T extends Record<string, any>>({
         </div>
 
         {/* Desktop Pagination Footer */}
-        {enablePagination && totalPages > 1 && (
-          <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-4 py-3 bg-slate-50/50 border-t border-slate-200 text-xs text-slate-500">
-            <div>
-              Showing <span className="font-semibold text-slate-700">{(currentPage - 1) * pageSize + 1}</span> to{' '}
-              <span className="font-semibold text-slate-700">
-                {Math.min(currentPage * pageSize, sortedData.length)}
-              </span>{' '}
-              of <span className="font-semibold text-slate-700">{sortedData.length}</span> results
-            </div>
-
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
-                disabled={currentPage === 1}
-                className="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
-                aria-label="Previous page"
-              >
-                <ChevronLeft className="w-4 h-4" />
-              </button>
-              <span className="px-2 font-medium">
-                Page {currentPage} of {totalPages}
-              </span>
-              <button
-                type="button"
-                onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
-                disabled={currentPage === totalPages}
-                className="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
-                aria-label="Next page"
-              >
-                <ChevronRight className="w-4 h-4" />
-              </button>
-            </div>
+        {enablePagination && (totalPages > 1 || (pageSizeOptions && pageSizeOptions.length > 0)) && (
+          <div className="px-4 py-3 bg-slate-50/50 border-t border-slate-200">
+            <Pagination
+              currentPage={safePage}
+              totalItems={sortedData.length}
+              pageSize={pageSize}
+              onPageChange={setCurrentPage}
+              pageSizeOptions={pageSizeOptions}
+              onPageSizeChange={size => {
+                setPageSize(size);
+                setCurrentPage(1);
+              }}
+            />
           </div>
         )}
       </div>
 
       {/* Mobile Pagination Footer */}
       {renderMobileCard && enablePagination && totalPages > 1 && (
-        <div className="sm:hidden flex items-center justify-between px-3 py-2 bg-white rounded-xl border border-slate-200 text-xs text-slate-600 shadow-2xs">
-          <span>Page {currentPage} of {totalPages}</span>
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
-              disabled={currentPage === 1}
-              className="p-1.5 rounded-lg border border-slate-200 bg-slate-50 disabled:opacity-40"
-            >
-              <ChevronLeft className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
-              disabled={currentPage === totalPages}
-              className="p-1.5 rounded-lg border border-slate-200 bg-slate-50 disabled:opacity-40"
-            >
-              <ChevronRight className="w-4 h-4" />
-            </button>
-          </div>
+        <div className="sm:hidden px-3 py-2 bg-white rounded-xl border border-slate-200 shadow-sm">
+          <Pagination
+            compact
+            currentPage={safePage}
+            totalItems={sortedData.length}
+            pageSize={pageSize}
+            onPageChange={setCurrentPage}
+          />
         </div>
       )}
     </div>
