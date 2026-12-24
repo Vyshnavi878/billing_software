@@ -88,17 +88,17 @@ export const Sidebar: React.FC<SidebarProps> = ({ role }) => {
     switch (activeRole) {
       case 'platform_admin':
         return {
-          title: 'BillFlow Cloud',
+          title: 'MITRIO',
           subtitle: 'Platform Admin',
           iconBg: 'from-purple-600 to-indigo-700',
           icon: ShieldCheck,
-          badge: 'SUPER ADMIN',
+          badge: 'ADMIN',
         };
       case 'business_owner':
       default:
         return {
           title: store.name,
-          subtitle: isCashier ? 'Cashier View' : 'BillFlow Pro',
+          subtitle: isCashier ? 'Cashier View' : 'MITRIO',
           iconBg: isCashier ? 'from-emerald-500 to-teal-600' : 'from-primary-500 to-indigo-600',
           icon: Zap,
           badge: isCashier ? 'CASHIER' : 'STORE OWNER',
@@ -107,7 +107,6 @@ export const Sidebar: React.FC<SidebarProps> = ({ role }) => {
   };
 
   const branding = getBranding();
-  const BrandIcon = branding.icon;
 
   return (
     <aside
@@ -119,10 +118,12 @@ export const Sidebar: React.FC<SidebarProps> = ({ role }) => {
         className={`flex items-center border-b border-white/10 flex-shrink-0 transition-all duration-300 ${sidebarCollapsed ? 'px-3 py-4 justify-center' : 'px-5 py-4 gap-3'
           }`}
       >
-        <div
-          className={`flex-shrink-0 w-9 h-9 rounded-xl bg-gradient-to-br ${branding.iconBg} flex items-center justify-center shadow-lg shadow-black/20`}
-        >
-          <BrandIcon className="w-5 h-5 text-white" />
+        <div className="flex-shrink-0 w-9 h-9 rounded-xl bg-white overflow-hidden flex items-center justify-center shadow-lg shadow-black/20">
+          <img
+            src="/mitrio-logo.jpg"
+            alt="MITRIO"
+            className="w-full h-full object-cover"
+          />
         </div>
         {!sidebarCollapsed && (
           <div className="min-w-0 flex-1">

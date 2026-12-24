@@ -34,12 +34,17 @@ export const SubscriptionExpiredPage: React.FC = () => {
   const price = cycle === 'yearly' ? selectedPlan.priceYearly : selectedPlan.priceMonthly;
 
   const handleSubscribe = () => {
+    // Prevent duplicate payment processing / duplicate subscription extensions
+    if (isRenewing) return;
     setIsRenewing(true);
     setTimeout(() => {
       setIsRenewing(false);
       renewOwnerSubscription(selectedPlan.id, cycle);
-      showToast(`Subscription activated successfully with ${selectedPlan.name} plan! Access restored.`, 'success');
-      navigate('/');
+      if (ownerSubscription.state === 'suspended') {
+        navigate('/subscription/suspended', { replace: true });
+        return;
+      }
+      navigate('/', { replace: true });
     }, 900);
   };
 
@@ -65,7 +70,7 @@ export const SubscriptionExpiredPage: React.FC = () => {
                   {isTrialExpired ? 'Status: Trial Expired' : 'Status: Subscription Expired'}
                 </span>
                 <span className="text-xs text-slate-400 font-medium">
-                  Feature Access: <strong className="text-rose-600">Restricted (Read-Only)</strong>
+                  Feature Access: <strong className="text-rose-600">Restricted Until Renewed</strong>
                 </span>
               </div>
 
@@ -86,15 +91,25 @@ export const SubscriptionExpiredPage: React.FC = () => {
           <div className="sm:text-right shrink-0 bg-slate-50 sm:bg-transparent p-4 sm:p-0 rounded-2xl border sm:border-0 border-slate-100">
             <div className="space-y-1 text-xs">
               <div className="flex sm:justify-end gap-2 text-slate-500">
-                <span>Trial Start Date:</span>
-                <strong className="text-slate-800 font-mono">
-                  {ownerSubscription.trialStartDate || '2026-10-01'}
+                <span>Previous Plan:</span>
+                <strong className="text-slate-900">
+                  {ownerSubscription.planName}
                 </strong>
               </div>
               <div className="flex sm:justify-end gap-2 text-slate-500">
-                <span>Trial Expiry Date:</span>
+                <span>{isTrialExpired ? 'Trial Start Date:' : 'Start Date:'}</span>
+                <strong className="text-slate-800 font-mono">
+                  {isTrialExpired
+                    ? (ownerSubscription.trialStartDate || ownerSubscription.startDate || '—')
+                    : (ownerSubscription.startDate || ownerSubscription.trialStartDate || '—')}
+                </strong>
+              </div>
+              <div className="flex sm:justify-end gap-2 text-slate-500">
+                <span>{isTrialExpired ? 'Trial Expiry Date:' : 'Expiry Date:'}</span>
                 <strong className="text-rose-600 font-mono">
-                  {ownerSubscription.trialExpiryDate || ownerSubscription.expiryDate}
+                  {isTrialExpired
+                    ? (ownerSubscription.trialExpiryDate || ownerSubscription.expiryDate)
+                    : ownerSubscription.expiryDate}
                 </strong>
               </div>
               <div className="flex sm:justify-end gap-2 text-slate-500">
@@ -113,51 +128,26 @@ export const SubscriptionExpiredPage: React.FC = () => {
               Your Business Records & Past Invoices are Completely Safe
             </h4>
             <p className="text-slate-600 leading-relaxed">
-              All your historical customer invoices, product inventory data, and GST reports remain preserved and protected. You can inspect your records in read-only mode, export reports, or subscribe to resume new invoice generation and billing immediately.
+              All your historical customer invoices, product inventory data, customers, purchases, and GST reports remain preserved safely. Business operations are restricted immediately with no grace period until your subscription is renewed.
             </p>
 
             <div className="pt-2 flex flex-wrap items-center gap-3">
               <button
                 type="button"
-                onClick={() => {
-                  setReadOnlyAllowed(!ownerSubscription.readOnlyAllowed);
-                  showToast(
-                    ownerSubscription.readOnlyAllowed
-                      ? 'Read-only inspection paused'
-                      : 'Read-only records inspection enabled',
-                    'info'
-                  );
-                }}
-                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                  ownerSubscription.readOnlyAllowed
-                    ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
-                    : 'bg-white text-slate-700 border border-slate-300 hover:bg-slate-100'
-                }`}
+                onClick={() => navigate('/subscription/plans')}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary-600 hover:bg-primary-700 text-white text-xs font-bold transition-colors cursor-pointer"
               >
-                <Eye className="w-3.5 h-3.5" />
-                <span>
-                  {ownerSubscription.readOnlyAllowed
-                    ? 'Read-Only Mode Active (View Records)'
-                    : 'Enable Read-Only Record Inspection'}
-                </span>
+                <span>View Plans</span>
+                <ArrowRight className="w-3.5 h-3.5" />
               </button>
-
-              {ownerSubscription.readOnlyAllowed && (
-                <button
-                  type="button"
-                  onClick={() => navigate('/invoices')}
-                  className="text-xs font-bold text-primary-600 hover:text-primary-700 underline cursor-pointer"
-                >
-                  Inspect Past Invoices →
-                </button>
-              )}
 
               <button
                 type="button"
-                onClick={() => navigate('/subscription/plans')}
-                className="text-xs font-bold text-indigo-600 hover:text-indigo-700 underline cursor-pointer"
+                onClick={() => navigate('/subscription')}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 text-xs font-bold transition-colors cursor-pointer"
               >
-                Upgrade Plan →
+                <CreditCard className="w-3.5 h-3.5 text-indigo-600" />
+                <span>Payment History</span>
               </button>
             </div>
 

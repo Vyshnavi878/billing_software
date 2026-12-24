@@ -59,18 +59,17 @@ export const AuthSplitLayout: React.FC<AuthSplitLayoutProps> = ({
         {/* Logo */}
         <div className="relative z-10">
           <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-primary-400 to-indigo-500 flex items-center justify-center shadow-2xl shadow-primary-600/40">
-              {isAdmin ? (
-                <ShieldCheck className="w-6 h-6 text-white" />
-              ) : (
-                <Zap className="w-6 h-6 text-white" />
-              )}
+            <div className="w-11 h-11 rounded-2xl bg-white overflow-hidden flex items-center justify-center shadow-2xl shadow-primary-600/30">
+              <img
+                src="/mitrio-logo.jpg"
+                alt="MITRIO"
+                className="w-full h-full object-cover"
+              />
             </div>
             <div>
-              <span className="text-2xl font-black text-white tracking-tight">Bill</span>
-              <span className="text-2xl font-black text-primary-400 tracking-tight">Flow</span>
+              <span className="text-2xl font-black text-white tracking-tight">MITRIO</span>
               <span className="ml-2 text-xs font-semibold text-slate-300 bg-white/10 px-2 py-0.5 rounded-full">
-                {isAdmin ? 'ADMIN' : 'PRO'}
+                {isAdmin ? 'ADMIN' : 'SMART BILLING'}
               </span>
             </div>
           </div>
@@ -102,7 +101,7 @@ export const AuthSplitLayout: React.FC<AuthSplitLayoutProps> = ({
             <p className="mt-4 text-slate-400 text-lg leading-relaxed max-w-md">
               {subheadline ||
                 (isAdmin
-                  ? 'Protected access for BillFlow Cloud platform administrators and tenant operations.'
+                  ? 'Protected access for MITRIO platform administrators and tenant operations.'
                   : 'Complete billing and business management solution built for Indian store owners.')}
             </p>
           </div>
@@ -149,7 +148,7 @@ export const AuthSplitLayout: React.FC<AuthSplitLayoutProps> = ({
 
         {/* Footer text */}
         <div className="relative z-10">
-          <p className="text-slate-500 text-xs">© 2026 BillFlow Pro · All rights reserved</p>
+          <p className="text-slate-500 text-xs">© 2026 MITRIO · Smart Billing. Smarter Business.</p>
         </div>
       </div>
 
@@ -158,18 +157,17 @@ export const AuthSplitLayout: React.FC<AuthSplitLayoutProps> = ({
         <div className={`w-full ${maxWidthClass} my-auto`}>
           {/* Mobile logo */}
           <div className="lg:hidden mb-7 flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-primary-500 to-indigo-600 flex items-center justify-center shadow-lg">
-              {isAdmin ? (
-                <ShieldCheck className="w-5 h-5 text-white" />
-              ) : (
-                <Zap className="w-5 h-5 text-white" />
-              )}
+            <div className="w-10 h-10 rounded-xl bg-white overflow-hidden flex items-center justify-center shadow-lg border border-slate-200">
+              <img
+                src="/mitrio-logo.jpg"
+                alt="MITRIO"
+                className="w-full h-full object-cover"
+              />
             </div>
             <div>
-              <span className="text-xl font-black text-slate-900">Bill</span>
-              <span className="text-xl font-black text-primary-600">Flow</span>
+              <span className="text-xl font-black text-slate-900">MITRIO</span>
               <span className="ml-1.5 text-[10px] font-semibold text-slate-500 bg-slate-100 px-2 py-0.5 rounded-full">
-                {isAdmin ? 'ADMIN' : 'PRO'}
+                {isAdmin ? 'ADMIN' : 'SMART BILLING'}
               </span>
             </div>
           </div>

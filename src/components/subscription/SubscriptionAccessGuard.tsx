@@ -18,12 +18,14 @@ export const SubscriptionAccessGuard: React.FC<{ children: React.ReactNode }> = 
 
   const { state, readOnlyAllowed } = ownerSubscription;
 
-  // Paths strictly permitted when a trial or subscription is expired:
-  // Login/logout, Subscription Expired, Plans/Checkout/History, and Support.
-  const isSubscriptionRoute =
+  // Paths strictly permitted when a trial or paid subscription is expired:
+  // Subscription Expired page, Plans, Checkout, Payment/Billing History,
+  // Contact Support, Basic Profile Details, and Auth/Logout routes.
+  const isExpiredAllowedRoute =
     location.pathname.startsWith('/subscription') ||
     location.pathname.startsWith('/support') ||
     location.pathname.startsWith('/contact-support') ||
+    location.pathname.startsWith('/profile') ||
     location.pathname.startsWith('/admin') ||
     location.pathname.startsWith('/login') ||
     location.pathname.startsWith('/register') ||
@@ -44,7 +46,7 @@ export const SubscriptionAccessGuard: React.FC<{ children: React.ReactNode }> = 
     location.pathname.startsWith('/forgot-password') ||
     location.pathname.startsWith('/reset-password');
 
-  // Case 1: Account Suspended
+  // Case 1: Manual Account Suspension (always overrides subscription access)
   if (state === 'suspended') {
     if (!isSuspendedAllowedRoute) {
       return <Navigate to={SUBSCRIPTION_SUSPENDED_PATH} replace />;
@@ -52,34 +54,10 @@ export const SubscriptionAccessGuard: React.FC<{ children: React.ReactNode }> = 
     return <>{children}</>;
   }
 
-  // Case 2: Free Trial Expired or Paid Plan Expired
+  // Case 2: Free Trial Expired or Paid Subscription Expired (no grace period)
+  // Immediately restrict all business operations while preserving saved business data.
   if (isOwnerSubscriptionExpired(ownerSubscription)) {
-    const isTrialEnded =
-      ownerSubscription.state === 'trial_expired' ||
-      ownerSubscription.state === 'trial';
-
-    // When a free trial expires, strictly block all business operations until a paid plan is activated.
-    // Business data is preserved safely and never deleted.
-    if (isTrialEnded && !isSubscriptionRoute) {
-      return <Navigate to={SUBSCRIPTION_REQUIRED_PATH} replace />;
-    }
-
-    // Normal business dashboard is strictly restricted after paid plan expires
-    if (location.pathname === '/') {
-      return <Navigate to={SUBSCRIPTION_REQUIRED_PATH} replace />;
-    }
-
-    // Creating invoices or performing billing POS is strictly blocked:
-    const isCreationRoute =
-      location.pathname === '/billing' ||
-      location.pathname.startsWith('/billing/');
-
-    if (isCreationRoute) {
-      return <Navigate to={SUBSCRIPTION_REQUIRED_PATH} replace />;
-    }
-
-    // If read-only mode is not enabled, block all business operation pages:
-    if (!readOnlyAllowed && !isSubscriptionRoute) {
+    if (!isExpiredAllowedRoute) {
       return <Navigate to={SUBSCRIPTION_REQUIRED_PATH} replace />;
     }
   }
