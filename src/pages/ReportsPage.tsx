@@ -55,11 +55,11 @@ const REPORT_TABS: TabConfig[] = [
 ];
 
 const PRESETS: { id: DatePreset; label: string }[] = [
-  { id: 'today', label: 'Today (16 Sep)' },
-  { id: 'yesterday', label: 'Yesterday (15 Sep)' },
+  { id: 'today', label: 'Today' },
+  { id: 'yesterday', label: 'Yesterday' },
   { id: 'this_week', label: 'This Week' },
-  { id: 'this_month', label: 'This Month (Sep)' },
-  { id: 'last_month', label: 'Last Month (Aug)' },
+  { id: 'this_month', label: 'This Month' },
+  { id: 'last_month', label: 'Last Month' },
   { id: 'custom', label: 'Custom Range' },
 ];
 
@@ -79,8 +79,12 @@ export const ReportsPage: React.FC = () => {
 
   const [activeTab, setActiveTab] = useState<ReportTab>('dashboard');
   const [datePreset, setDatePreset] = useState<DatePreset>('this_month');
-  const [customStart, setCustomStart] = useState('2026-09-01');
-  const [customEnd, setCustomEnd] = useState('2026-09-16');
+  const [customStart, setCustomStart] = useState(() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`;
+  });
+  const [customEnd, setCustomEnd] = useState(BASE_SYSTEM_DATE);
+  const customRangeInvalid = datePreset === 'custom' && Boolean(customStart && customEnd && customEnd < customStart);
 
   // Date filter object
   const dateFilter: DateFilterRange = useMemo(() => ({
@@ -89,19 +93,29 @@ export const ReportsPage: React.FC = () => {
     endDate: datePreset === 'custom' ? customEnd : undefined,
   }), [datePreset, customStart, customEnd]);
 
-  // Human-readable period label
+  // Human-readable dynamic period label
   const periodLabel = useMemo(() => {
+    const now = new Date();
+    const fmt = (d: Date) => d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
     switch (datePreset) {
       case 'today':
-        return 'Today · 16 Sep 2026';
-      case 'yesterday':
-        return 'Yesterday · 15 Sep 2026';
-      case 'this_week':
-        return 'This Week · 10 Sep - 16 Sep 2026';
+        return `Today · ${fmt(now)}`;
+      case 'yesterday': {
+        const y = new Date(now);
+        y.setDate(y.getDate() - 1);
+        return `Yesterday · ${fmt(y)}`;
+      }
+      case 'this_week': {
+        const w = new Date(now);
+        w.setDate(w.getDate() - 6);
+        return `This Week · ${fmt(w)} – ${fmt(now)}`;
+      }
       case 'this_month':
-        return 'This Month · Sep 2026';
-      case 'last_month':
-        return 'Last Month · Aug 2026';
+        return `This Month · ${now.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })}`;
+      case 'last_month': {
+        const lm = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+        return `Last Month · ${lm.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })}`;
+      }
       case 'custom':
         return `Custom · ${customStart} to ${customEnd}`;
     }
@@ -134,8 +148,8 @@ export const ReportsPage: React.FC = () => {
   );
 
   const inventoryData = useMemo(
-    () => generateInventoryReportData(products, invoices),
-    [products, invoices]
+    () => generateInventoryReportData(products, invoices, dateFilter),
+    [products, invoices, dateFilter]
   );
 
   const expensesData = useMemo(
@@ -242,9 +256,13 @@ export const ReportsPage: React.FC = () => {
             <input
               type="date"
               value={customEnd}
+              min={customStart || undefined}
               onChange={e => setCustomEnd(e.target.value)}
               className="input-base py-1 px-2.5 text-xs text-slate-700 max-w-[140px]"
             />
+            {customRangeInvalid && (
+              <span className="text-[11px] font-medium text-rose-600">End date cannot precede start date</span>
+            )}
           </div>
         )}
       </div>

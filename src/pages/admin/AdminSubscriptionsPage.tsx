@@ -18,6 +18,7 @@ import {
   calculateSubscriptionEndDate,
 } from '../../data/subscriptionPlanCatalog';
 import { formatBusinessId, matchesBusinessIdSearch } from '../../utils/businessId';
+import { getRemainingTrialDays, formatTrialDisplayDate } from '../../utils/trialUtils';
 import type { Tenant, TenantSubscription } from '../../types';
 
 type AllowedSubscriptionStatus = 'active' | 'trial' | 'expired' | 'cancelled';
@@ -106,6 +107,16 @@ export const AdminSubscriptionsPage: React.FC = () => {
   const [cancelTarget, setCancelTarget] = useState<DerivedSubscription | null>(null);
   const [cancelMode, setCancelMode] = useState<'period_end' | 'immediate'>('period_end');
   const [cancelReason, setCancelReason] = useState('');
+  const [extendTarget, setExtendTarget] = useState<TenantSubscription | null>(null);
+  const [extendDays, setExtendDays] = useState('7');
+  const [trialExtensions, setTrialExtensions] = useState<Record<string, string>>(() => {
+    try {
+      const raw = localStorage.getItem('billflow_trial_extensions');
+      return raw ? JSON.parse(raw) : {};
+    } catch {
+      return {};
+    }
+  });
 
   const derivedSubscriptions = useMemo<DerivedSubscription[]>(
     () =>
@@ -619,6 +630,32 @@ export const AdminSubscriptionsPage: React.FC = () => {
                 <p className="font-bold text-slate-900 mt-0.5">{selectedSub.tenantName}</p>
                 <p className="font-mono text-[10px] text-slate-500 mt-0.5">{formatBusinessId(selectedSub.tenantId)}</p>
               </div>
+              {selectedSub.status === 'trial' && (() => {
+                const effExpiry = trialExtensions[selectedSub.id] || selectedSub.expiryDate || selectedSub.renewalDate;
+                const remDays = getRemainingTrialDays(effExpiry);
+                return (
+                  <div className="col-span-2 p-3 rounded-xl bg-amber-50 border border-amber-200 flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="text-[11px] font-bold text-amber-900">
+                        14-Day Free Trial · {remDays} {remDays === 1 ? 'Day' : 'Days'} Remaining
+                      </p>
+                      <p className="text-[11px] text-amber-800 mt-0.5">
+                        Start: {formatTrialDisplayDate(selectedSub.startDate)} · End: {formatTrialDisplayDate(effExpiry)}
+                      </p>
+                    </div>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => {
+                        setExtendTarget(selectedSub);
+                        setExtendDays('7');
+                      }}
+                    >
+                      Extend Trial
+                    </Button>
+                  </div>
+                );
+              })()}
               <div>
                 <p className="text-slate-400">Current Plan</p>
                 <p className="font-bold text-slate-900 mt-0.5">{selectedSub.planName}</p>
@@ -903,6 +940,49 @@ export const AdminSubscriptionsPage: React.FC = () => {
               </p>
             </div>
           )}
+        </div>
+      </Modal>
+      {/* Extend Trial Modal */}
+      <Modal
+        isOpen={!!extendTarget}
+        onClose={() => setExtendTarget(null)}
+        title="Extend Free Trial"
+        subtitle={extendTarget ? `Add extra trial days for ${extendTarget.tenantName}` : undefined}
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setExtendTarget(null)}>Cancel</Button>
+            <Button
+              onClick={() => {
+                if (!extendTarget) return;
+                const days = Math.max(1, Number(extendDays) || 7);
+                const baseIso = (trialExtensions[extendTarget.id] || extendTarget.expiryDate || extendTarget.renewalDate || new Date().toISOString().slice(0, 10)).slice(0, 10);
+                const dt = new Date(`${baseIso}T00:00:00`);
+                dt.setDate(dt.getDate() + days);
+                const nextIso = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+                const nextMap = { ...trialExtensions, [extendTarget.id]: nextIso };
+                setTrialExtensions(nextMap);
+                localStorage.setItem('billflow_trial_extensions', JSON.stringify(nextMap));
+                showToast(`Extended trial for ${extendTarget.tenantName} by ${days} days (until ${nextIso})`, 'success');
+                setExtendTarget(null);
+              }}
+            >
+              Confirm Extension
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-3 text-xs">
+          <p className="text-slate-600">
+            Select how many additional days to grant to this business&apos;s free trial.
+          </p>
+          <input
+            type="number"
+            min={1}
+            max={90}
+            value={extendDays}
+            onChange={e => setExtendDays(e.target.value)}
+            className="input-base text-sm font-mono"
+          />
         </div>
       </Modal>
     </div>

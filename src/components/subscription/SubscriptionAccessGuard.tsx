@@ -18,13 +18,12 @@ export const SubscriptionAccessGuard: React.FC<{ children: React.ReactNode }> = 
 
   const { state, readOnlyAllowed } = ownerSubscription;
 
-  // Paths always permitted regardless of subscription state:
+  // Paths strictly permitted when a trial or subscription is expired:
+  // Login/logout, Subscription Expired, Plans/Checkout/History, and Support.
   const isSubscriptionRoute =
     location.pathname.startsWith('/subscription') ||
     location.pathname.startsWith('/support') ||
     location.pathname.startsWith('/contact-support') ||
-    location.pathname.startsWith('/settings') ||
-    location.pathname.startsWith('/notifications') ||
     location.pathname.startsWith('/admin') ||
     location.pathname.startsWith('/login') ||
     location.pathname.startsWith('/register') ||
@@ -32,11 +31,25 @@ export const SubscriptionAccessGuard: React.FC<{ children: React.ReactNode }> = 
     location.pathname.startsWith('/forgot-password') ||
     location.pathname.startsWith('/reset-password');
 
+  // Paths strictly permitted when an account is manually suspended:
+  // ONLY Account Suspended page, Contact Support, and auth/logout routes.
+  // Payment/subscription checkout is blocked so payment cannot bypass manual suspension.
+  const isSuspendedAllowedRoute =
+    location.pathname.startsWith(SUBSCRIPTION_SUSPENDED_PATH) ||
+    location.pathname.startsWith('/support') ||
+    location.pathname.startsWith('/contact-support') ||
+    location.pathname.startsWith('/admin') ||
+    location.pathname.startsWith('/login') ||
+    location.pathname.startsWith('/register') ||
+    location.pathname.startsWith('/forgot-password') ||
+    location.pathname.startsWith('/reset-password');
+
   // Case 1: Account Suspended
   if (state === 'suspended') {
-    if (!location.pathname.startsWith(SUBSCRIPTION_SUSPENDED_PATH) && !isSubscriptionRoute) {
+    if (!isSuspendedAllowedRoute) {
       return <Navigate to={SUBSCRIPTION_SUSPENDED_PATH} replace />;
     }
+    return <>{children}</>;
   }
 
   // Case 2: Free Trial Expired or Paid Plan Expired

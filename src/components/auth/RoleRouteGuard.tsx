@@ -30,9 +30,18 @@ export const isOwnerSubscriptionExpired = (subscription: OwnerSubscriptionDetail
     return isTrialExpired(trialExpiryDate || expiryDate, trialDaysRemaining, now);
   }
 
+  // No grace period: any paid subscription past its expiry date or flagged grace_period is expired immediately.
+  if (state === 'active' || state === 'expiring_soon') {
+    const accessUntil = (paidThroughDate || expiryDate || '').slice(0, 10);
+    if (accessUntil && /^\d{4}-\d{2}-\d{2}$/.test(accessUntil) && accessUntil < todayIso) {
+      return true;
+    }
+  }
+
   return (
     state === 'trial_expired' ||
-    state === 'expired_restricted'
+    state === 'expired_restricted' ||
+    state === 'grace_period'
   );
 };
 

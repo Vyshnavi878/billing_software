@@ -2,19 +2,62 @@ import React, { useState, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Building2, Plus, ExternalLink, ShieldCheck, Mail, Phone,
-  Eye, CheckCircle2, AlertTriangle, RefreshCw,
+  Eye, CheckCircle2, AlertTriangle, RefreshCw, History, ShieldAlert,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import {
   SearchInput, FilterDropdown, StatusBadge, DataTable,
-  ResponsiveDataCard, ConfirmationModal, ExportButton,
+  ResponsiveDataCard, Modal, ExportButton,
 } from '../../components/ui';
 import { RegisterNewBusinessModal } from '../../components/admin/RegisterNewBusinessModal';
 import { formatBusinessId, matchesBusinessIdSearch } from '../../utils/businessId';
 import type { Tenant, TenantStatus } from '../../types';
 
+interface SuspensionAuditEntry {
+  id: string;
+  tenantId: string;
+  tenantName: string;
+  action: 'suspend' | 'unsuspend';
+  reason: string;
+  notes?: string;
+  actor: string;
+  timestamp: string;
+  restoredStatus?: TenantStatus;
+}
+
+const SUSPENSION_HISTORY_KEY = 'billflow_suspension_history';
+
+function loadSuspensionHistory(): SuspensionAuditEntry[] {
+  try {
+    const raw = localStorage.getItem(SUSPENSION_HISTORY_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveSuspensionHistory(entries: SuspensionAuditEntry[]) {
+  try {
+    localStorage.setItem(SUSPENSION_HISTORY_KEY, JSON.stringify(entries));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
 export const AdminBusinessesPage: React.FC = () => {
-  const { tenants, tenantSubscriptions, updateTenantStatus, setCurrentTenant, setRole } = useApp();
+  const {
+    tenants,
+    currentTenant,
+    tenantSubscriptions,
+    updateTenantStatus,
+    setCurrentTenant,
+    setRole,
+    setOwnerSubscriptionState,
+    setOwnerSubscriptionDetails,
+    showToast,
+  } = useApp();
   const navigate = useNavigate();
 
   const subscriptionByTenantId = useMemo(() => {
@@ -33,7 +76,12 @@ export const AdminBusinessesPage: React.FC = () => {
 
   // Status Action Modal
   const [statusTarget, setStatusTarget] = useState<Tenant | null>(null);
-  const [targetAction, setTargetAction] = useState<'suspend' | 'activate' | 'reactivate'>('suspend');
+  const [targetAction, setTargetAction] = useState<'suspend' | 'activate' | 'unsuspend'>('suspend');
+  const [suspensionReason, setSuspensionReason] = useState('');
+  const [suspensionNotes, setSuspensionNotes] = useState('');
+  const [reasonError, setReasonError] = useState('');
+  const [suspensionHistory, setSuspensionHistory] = useState<SuspensionAuditEntry[]>(() => loadSuspensionHistory());
+  const [showAuditModal, setShowAuditModal] = useState(false);
 
   // Shared Register New Business Modal
   const [showProvisionModal, setShowProvisionModal] = useState(false);
@@ -94,17 +142,111 @@ export const AdminBusinessesPage: React.FC = () => {
     });
   }, [tenants, subscriptionByTenantId, search, planFilter, statusFilter]);
 
-  const handleOpenStatusModal = (t: Tenant, action: 'suspend' | 'activate' | 'reactivate') => {
+  const handleOpenStatusModal = (t: Tenant, action: 'suspend' | 'activate' | 'unsuspend') => {
     setStatusTarget(t);
     setTargetAction(action);
+    setSuspensionReason('');
+    setSuspensionNotes('');
+    setReasonError('');
+  };
+
+  const evaluateRestoredStatus = (t: Tenant): { status: TenantStatus; ownerState: 'active' | 'trial' | 'trial_expired' | 'expired_restricted'; message: string } => {
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const sub = subscriptionByTenantId.get(t.id);
+    const isTrial = sub?.status === 'trial' || sub?.planId === 'plan-trial' || (!sub && Boolean(t.trialExpiryDate && !t.renewalDate));
+    const expiryRaw = sub?.expiryDate || (isTrial ? t.trialExpiryDate : t.renewalDate);
+    const expiryDate = expiryRaw ? new Date(`${expiryRaw}T00:00:00`) : null;
+    const isExpired = expiryDate ? expiryDate.getTime() < today.getTime() : false;
+
+    if (isTrial) {
+      if (isExpired) {
+        return {
+          status: 'expired',
+          ownerState: 'trial_expired',
+          message: 'Trial expired during suspension — owner will be redirected to select a subscription plan.',
+        };
+      }
+      return {
+        status: 'trial',
+        ownerState: 'trial',
+        message: 'Trial is still valid — owner trial access will be restored.',
+      };
+    }
+
+    if (isExpired) {
+      return {
+        status: 'expired',
+        ownerState: 'expired_restricted',
+        message: 'Paid subscription expired during suspension — owner will be redirected to subscription renewal.',
+      };
+    }
+
+    return {
+      status: 'active',
+      ownerState: 'active',
+      message: 'Paid subscription is still valid — full owner dashboard access will be restored.',
+    };
   };
 
   const handleConfirmStatusChange = () => {
-    if (statusTarget) {
-      const nextStatus: TenantStatus = targetAction === 'suspend' ? 'suspended' : 'active';
-      updateTenantStatus(statusTarget.id, nextStatus);
+    if (!statusTarget) return;
+
+    if (targetAction === 'suspend') {
+      const trimmedReason = suspensionReason.trim();
+      if (!trimmedReason) {
+        setReasonError('Suspension reason is required.');
+        return;
+      }
+      updateTenantStatus(statusTarget.id, 'suspended');
+
+      if (currentTenant?.id === statusTarget.id) {
+        setOwnerSubscriptionDetails({ suspensionReason: trimmedReason });
+        setOwnerSubscriptionState('suspended');
+      }
+
+      const entry: SuspensionAuditEntry = {
+        id: `SUSP-${Date.now()}`,
+        tenantId: statusTarget.id,
+        tenantName: statusTarget.name,
+        action: 'suspend',
+        reason: trimmedReason,
+        notes: suspensionNotes.trim() || undefined,
+        actor: 'Super Admin',
+        timestamp: new Date().toISOString(),
+      };
+      const updated = [entry, ...suspensionHistory];
+      setSuspensionHistory(updated);
+      saveSuspensionHistory(updated);
+      showToast(`${statusTarget.name} has been suspended. Owner access revoked.`, 'warning');
       setStatusTarget(null);
+      return;
     }
+
+    const restored = evaluateRestoredStatus(statusTarget);
+    updateTenantStatus(statusTarget.id, restored.status);
+
+    if (currentTenant?.id === statusTarget.id) {
+      setOwnerSubscriptionDetails({ suspensionReason: undefined });
+      setOwnerSubscriptionState(restored.ownerState);
+    }
+
+    const entry: SuspensionAuditEntry = {
+      id: `UNSUSP-${Date.now()}`,
+      tenantId: statusTarget.id,
+      tenantName: statusTarget.name,
+      action: 'unsuspend',
+      reason: suspensionReason.trim() || (targetAction === 'unsuspend' ? 'Account unsuspended by Admin' : 'Account reactivated by Admin'),
+      notes: suspensionNotes.trim() || undefined,
+      actor: 'Super Admin',
+      timestamp: new Date().toISOString(),
+      restoredStatus: restored.status,
+    };
+    const updated = [entry, ...suspensionHistory];
+    setSuspensionHistory(updated);
+    saveSuspensionHistory(updated);
+    showToast(`${statusTarget.name} unsuspended. ${restored.message}`, restored.status === 'expired' ? 'warning' : 'success');
+    setStatusTarget(null);
   };
 
   const handleImpersonateOwner = (t: Tenant) => {
@@ -292,21 +434,21 @@ export const AdminBusinessesPage: React.FC = () => {
           >
             <ExternalLink className="w-3.5 h-3.5" />
           </button>
-          {t.status === 'active' ? (
+          {t.status === 'suspended' ? (
+            <button
+              type="button"
+              onClick={() => handleOpenStatusModal(t, 'unsuspend')}
+              className="px-2 py-1 text-[11px] font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 rounded-lg border border-emerald-200 transition-colors cursor-pointer"
+            >
+              Unsuspend
+            </button>
+          ) : (
             <button
               type="button"
               onClick={() => handleOpenStatusModal(t, 'suspend')}
               className="px-2 py-1 text-[11px] font-semibold text-rose-600 bg-rose-50 hover:bg-rose-100 rounded-lg border border-rose-200 transition-colors cursor-pointer"
             >
               Suspend
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => handleOpenStatusModal(t, 'reactivate')}
-              className="px-2 py-1 text-[11px] font-semibold text-emerald-600 bg-emerald-50 hover:bg-emerald-100 rounded-lg border border-emerald-200 transition-colors cursor-pointer"
-            >
-              Reactivate
             </button>
           )}
         </div>
@@ -325,6 +467,19 @@ export const AdminBusinessesPage: React.FC = () => {
           </p>
         </div>
         <div className="flex items-center gap-2.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => setShowAuditModal(true)}
+            className="btn-secondary text-xs py-2 px-3.5 shrink-0 flex items-center gap-1.5"
+          >
+            <History className="w-3.5 h-3.5" />
+            <span>Suspension Log</span>
+            {suspensionHistory.length > 0 && (
+              <span className="ml-0.5 px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-slate-100 text-slate-600">
+                {suspensionHistory.length}
+              </span>
+            )}
+          </button>
           <ExportButton
             size="md"
             getExportOptions={() => ({
@@ -470,21 +625,21 @@ export const AdminBusinessesPage: React.FC = () => {
                   >
                     Open Store
                   </button>
-                  {t.status === 'active' ? (
+                  {t.status === 'suspended' ? (
+                    <button
+                      type="button"
+                      onClick={() => handleOpenStatusModal(t, 'unsuspend')}
+                      className="px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-emerald-50 text-emerald-700"
+                    >
+                      Unsuspend
+                    </button>
+                  ) : (
                     <button
                       type="button"
                       onClick={() => handleOpenStatusModal(t, 'suspend')}
                       className="px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-rose-50 text-rose-700"
                     >
                       Suspend
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => handleOpenStatusModal(t, 'reactivate')}
-                      className="px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-emerald-50 text-emerald-700"
-                    >
-                      Activate
                     </button>
                   )}
                 </div>
@@ -500,24 +655,197 @@ export const AdminBusinessesPage: React.FC = () => {
         onClose={() => setShowProvisionModal(false)}
       />
 
-      {/* Confirmation Modal for Sensitive Actions */}
-      <ConfirmationModal
+      {/* Suspend / Unsuspend Modal with mandatory reason, notes, and audit history */}
+      <Modal
         isOpen={!!statusTarget}
         onClose={() => setStatusTarget(null)}
-        onConfirm={handleConfirmStatusChange}
-        variant={targetAction === 'suspend' ? 'danger' : 'success'}
         title={
           targetAction === 'suspend'
-            ? `Suspend "${statusTarget?.name}"?`
-            : `Reactivate "${statusTarget?.name}"?`
+            ? 'Suspend Business Account'
+            : 'Unsuspend Business Account'
         }
-        description={
-          targetAction === 'suspend'
-            ? 'Suspending this business will lock store POS checkout, restrict billing access, and pause scheduled notifications until reactivated.'
-            : 'Reactivating this business will immediately restore full store owner access and automated billing operations.'
+        subtitle={
+          statusTarget
+            ? `${statusTarget.name} (${formatBusinessId(statusTarget.id)})`
+            : undefined
         }
-        confirmText={targetAction === 'suspend' ? 'Suspend Business' : 'Reactivate Business'}
-      />
+        size="md"
+        footer={
+          <div className="flex items-center justify-end gap-2.5">
+            <button
+              type="button"
+              onClick={() => setStatusTarget(null)}
+              className="btn-secondary text-xs py-2 px-4"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={handleConfirmStatusChange}
+              className={`text-xs font-semibold py-2 px-4 rounded-xl text-white transition-colors cursor-pointer ${
+                targetAction === 'suspend'
+                  ? 'bg-rose-600 hover:bg-rose-700'
+                  : 'bg-emerald-600 hover:bg-emerald-700'
+              }`}
+            >
+              {targetAction === 'suspend' ? 'Confirm Suspend' : 'Unsuspend Business'}
+            </button>
+          </div>
+        }
+      >
+        {statusTarget && (
+          <div className="space-y-4">
+            <div className={`p-3.5 rounded-xl border text-xs flex items-start gap-2.5 ${
+              targetAction === 'suspend'
+                ? 'bg-rose-50 border-rose-200 text-rose-800'
+                : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+            }`}>
+              {targetAction === 'suspend' ? (
+                <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
+              ) : (
+                <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-600" />
+              )}
+              <div className="space-y-1">
+                <p className="font-semibold">
+                  Business Name: <span className="font-bold">{statusTarget.name}</span>
+                </p>
+                {targetAction === 'suspend' ? (
+                  <p className="text-[11px] leading-relaxed">
+                    Suspending this account immediately revokes owner access to all business operations. The owner can still sign in to view the Account Suspended screen, contact support, or log out. All invoices, customers, inventory, subscription dates, and payment history are preserved intact.
+                  </p>
+                ) : (
+                  <p className="text-[11px] leading-relaxed">
+                    {evaluateRestoredStatus(statusTarget).message}
+                  </p>
+                )}
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                {targetAction === 'suspend' ? 'Suspension Reason *' : 'Unsuspension Reason (optional)'}
+              </label>
+              <textarea
+                rows={3}
+                value={suspensionReason}
+                onChange={e => {
+                  setSuspensionReason(e.target.value);
+                  if (reasonError) setReasonError('');
+                }}
+                placeholder={
+                  targetAction === 'suspend'
+                    ? 'Enter the mandatory reason for suspending this business (visible to the owner)...'
+                    : 'Optional note explaining why access is being restored...'
+                }
+                className={`input-field text-xs w-full resize-none ${reasonError ? 'border-rose-400 focus:ring-rose-200' : ''}`}
+              />
+              {reasonError && (
+                <p className="text-[11px] text-rose-600 mt-1 font-medium">{reasonError}</p>
+              )}
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                Internal Admin Notes <span className="text-slate-400 font-normal">(optional, hidden from owner)</span>
+              </label>
+              <textarea
+                rows={2}
+                value={suspensionNotes}
+                onChange={e => setSuspensionNotes(e.target.value)}
+                placeholder="Internal compliance references, ticket ID, or audit notes..."
+                className="input-field text-xs w-full resize-none"
+              />
+            </div>
+
+            {(() => {
+              const targetHistory = suspensionHistory.filter(h => h.tenantId === statusTarget.id).slice(0, 4);
+              if (targetHistory.length === 0) return null;
+              return (
+                <div className="pt-3 border-t border-slate-100 space-y-2">
+                  <h4 className="text-[11px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+                    <History className="w-3.5 h-3.5" />
+                    Recent Suspension History
+                  </h4>
+                  <div className="space-y-1.5 max-h-36 overflow-y-auto">
+                    {targetHistory.map(item => (
+                      <div key={item.id} className="p-2.5 rounded-lg bg-slate-50 border border-slate-100 text-[11px] space-y-0.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className={`font-bold uppercase ${item.action === 'suspend' ? 'text-rose-600' : 'text-emerald-600'}`}>
+                            {item.action === 'suspend' ? 'Suspended' : `Unsuspended${item.restoredStatus ? ` → ${item.restoredStatus}` : ''}`}
+                          </span>
+                          <span className="text-slate-400 font-mono">
+                            {new Date(item.timestamp).toLocaleString('en-IN')}
+                          </span>
+                        </div>
+                        <p className="text-slate-700">{item.reason}</p>
+                        {item.notes && <p className="text-slate-400 italic">Note: {item.notes}</p>}
+                        <p className="text-[10px] text-slate-400">By: {item.actor}</p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              );
+            })()}
+          </div>
+        )}
+      </Modal>
+
+      {/* Platform-wide Suspension Audit Log Modal */}
+      <Modal
+        isOpen={showAuditModal}
+        onClose={() => setShowAuditModal(false)}
+        title="Business Suspension Audit Log"
+        subtitle="Chronological history of manual account suspensions and unsuspensions"
+        size="lg"
+        footer={
+          <div className="flex justify-end">
+            <button
+              type="button"
+              onClick={() => setShowAuditModal(false)}
+              className="btn-secondary text-xs py-2 px-4"
+            >
+              Close
+            </button>
+          </div>
+        }
+      >
+        {suspensionHistory.length === 0 ? (
+          <div className="py-10 text-center text-xs text-slate-400">
+            No manual suspension or unsuspension actions recorded yet.
+          </div>
+        ) : (
+          <div className="space-y-2 max-h-[60vh] overflow-y-auto">
+            {suspensionHistory.map(entry => (
+              <div key={entry.id} className="p-3 rounded-xl border border-slate-200 bg-slate-50/70 text-xs space-y-1">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase border ${
+                      entry.action === 'suspend'
+                        ? 'bg-rose-50 text-rose-700 border-rose-200'
+                        : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                    }`}>
+                      {entry.action === 'suspend' ? 'Suspended' : 'Unsuspended'}
+                    </span>
+                    <span className="font-bold text-slate-800">{entry.tenantName}</span>
+                    <span className="font-mono text-[11px] text-slate-400">{formatBusinessId(entry.tenantId)}</span>
+                    {entry.restoredStatus && (
+                      <span className="text-[10px] text-slate-500">→ Restored as <span className="font-semibold uppercase">{entry.restoredStatus}</span></span>
+                    )}
+                  </div>
+                  <span className="font-mono text-[11px] text-slate-400">
+                    {new Date(entry.timestamp).toLocaleString('en-IN')}
+                  </span>
+                </div>
+                <p className="text-slate-700"><span className="font-semibold">Reason:</span> {entry.reason}</p>
+                {entry.notes && (
+                  <p className="text-slate-500"><span className="font-semibold">Internal Notes:</span> {entry.notes}</p>
+                )}
+                <p className="text-[10px] text-slate-400">Action by: {entry.actor}</p>
+              </div>
+            ))}
+          </div>
+        )}
+      </Modal>
     </div>
   );
 };

@@ -8,6 +8,7 @@ import {
 import { useApp } from '../context/AppContext';
 import { GSTInvoiceDetailModal } from '../components/gst/GSTInvoiceDetailModal';
 import { InvoicePreviewModal } from '../components/invoice/InvoicePreviewModal';
+import { Modal, Button } from '../components/ui';
 import type { TaxInvoiceData } from '../components/invoice/TaxInvoiceSheet';
 import {
   calculateInvoiceTax,
@@ -45,75 +46,119 @@ export const GSTPage: React.FC = () => {
   const [formEnableRcm, setFormEnableRcm] = useState(gstSettings.enableRCM || false);
   const [formEWayBillThreshold, setFormEWayBillThreshold] = useState(gstSettings.eWayBillThreshold || 50000);
 
-  // Date constants matching mock system date (2026-09-16)
-  const todayStr = '2026-09-16';
-  const currentMonthStr = '2026-09';
-  const lastMonthStr = '2026-08';
+  // Dynamic local date constants (no hardcoded Sep 2026 dates)
+  const now = useMemo(() => new Date(), []);
+  const todayStr = useMemo(
+    () => `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`,
+    [now]
+  );
+  const currentMonthStr = useMemo(() => todayStr.slice(0, 7), [todayStr]);
+  const currentMonthLabel = useMemo(
+    () => now.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' }),
+    [now]
+  );
+  const lastMonthStr = useMemo(() => {
+    const d = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  }, [now]);
+  const nextMonthDate = useMemo(() => new Date(now.getFullYear(), now.getMonth() + 1, 1), [now]);
+  const gstr1DueDate = useMemo(
+    () => `11 ${nextMonthDate.toLocaleDateString('en-IN', { month: 'short', year: 'numeric' })}`,
+    [nextMonthDate]
+  );
+  const gstr3bDueDate = useMemo(
+    () => `20 ${nextMonthDate.toLocaleDateString('en-IN', { month: 'short', year: 'numeric' })}`,
+    [nextMonthDate]
+  );
+  const quarterBounds = useMemo(() => {
+    const qStartMonth = Math.floor(now.getMonth() / 3) * 3;
+    const start = new Date(now.getFullYear(), qStartMonth, 1);
+    const end = new Date(now.getFullYear(), qStartMonth + 3, 0);
+    const fmt = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    return { start: fmt(start), end: fmt(end) };
+  }, [now]);
 
-  // Filtered Invoices for calculation
+  // Extra state for rate drilldown & filing status
+  const [selectedRateModal, setSelectedRateModal] = useState<number | null>(null);
+  const [reportKind, setReportKind] = useState<'gstr1' | 'gstr3b' | 'gstr2b' | 'hsn' | 'b2b' | 'b2c' | 'notes'>('gstr1');
+  const [gstr1Status, setGstr1Status] = useState<string>(() => localStorage.getItem('billflow_gstr1_status') || 'Upcoming');
+  const [gstr3bStatus, setGstr3bStatus] = useState<string>(() => localStorage.getItem('billflow_gstr3b_status') || 'Upcoming');
+
+  // Finalized Invoices only (exclude BOTH draft & cancelled)
   const activeInvoices = useMemo(() => {
     return invoices.filter(inv => {
-      if (inv.status === 'cancelled') return false;
+      if (inv.status === 'cancelled' || inv.status === 'draft') return false;
       if (datePreset === 'today') return inv.date === todayStr;
       if (datePreset === 'month') return (inv.date || '').startsWith(currentMonthStr);
       if (datePreset === 'last_month') return (inv.date || '').startsWith(lastMonthStr);
       if (datePreset === 'quarter') {
         const d = inv.date || '';
-        return d >= '2026-07-01' && d <= '2026-09-30';
+        return d >= quarterBounds.start && d <= quarterBounds.end;
       }
       return true;
     });
-  }, [invoices, datePreset, todayStr, currentMonthStr, lastMonthStr]);
+  }, [invoices, datePreset, todayStr, currentMonthStr, lastMonthStr, quarterBounds]);
 
-  // 1. Dashboard KPIs
-  const dashboardStats = useMemo(() => {
-    let totalTaxableSales = 0;
-    let outputGST = 0;
-    let totalCGST = 0;
-    let totalSGST = 0;
-    let totalIGST = 0;
-
-    activeInvoices.forEach(inv => {
-      const tax = calculateInvoiceTax(inv, gstSettings.stateCode, customers);
-      totalTaxableSales += tax.taxableValue;
-      outputGST += tax.totalTax;
-      totalCGST += tax.cgst;
-      totalSGST += tax.sgst;
-      totalIGST += tax.igst;
-    });
-
-    return {
-      totalTaxableSales: Math.round(totalTaxableSales),
-      outputGST: Math.round(outputGST),
-      totalCGST: Math.round(totalCGST),
-      totalSGST: Math.round(totalSGST),
-      totalIGST: Math.round(totalIGST),
-    };
-  }, [activeInvoices, gstSettings.stateCode, customers]);
-
-  // Rate Breakdown across active invoices
+  // Single source of truth: Rate Breakdown across finalized invoices
   const rateBreakdown = useMemo(() => {
     return calculateGSTRateBreakdown(activeInvoices, gstSettings.stateCode, customers);
   }, [activeInvoices, gstSettings.stateCode, customers]);
 
-  // Supply Distribution (Intra vs Inter)
+  // 1. Dashboard KPIs derived DIRECTLY from rateBreakdown so KPIs & table always reconcile
+  const dashboardStats = useMemo(() => {
+    const totalTaxableSales = rateBreakdown.reduce((s, r) => s + r.taxableValue, 0);
+    const totalCGST = rateBreakdown.reduce((s, r) => s + r.cgst, 0);
+    const totalSGST = rateBreakdown.reduce((s, r) => s + r.sgst, 0);
+    const totalIGST = rateBreakdown.reduce((s, r) => s + r.igst, 0);
+    const outputGST = rateBreakdown.reduce((s, r) => s + r.totalTax, 0);
+    const creditNotesTotal = activeInvoices.reduce(
+      (s, inv) => s + (inv.salesReturns || []).reduce((rs, sr) => rs + (sr.totalRefund || 0), 0),
+      0
+    );
+    const nilRatedSales = rateBreakdown.filter(r => r.rate === 0).reduce((s, r) => s + r.taxableValue, 0);
+    const isReconciled = Math.abs(totalCGST + totalSGST + totalIGST - outputGST) <= 1;
+    const netTaxLiability = Math.max(0, outputGST - Math.round(creditNotesTotal * ((gstSettings.defaultGstRate || 18) / (100 + (gstSettings.defaultGstRate || 18)))));
+
+    return {
+      totalTaxableSales: Math.round(totalTaxableSales * 100) / 100,
+      outputGST: Math.round(outputGST * 100) / 100,
+      totalCGST: Math.round(totalCGST * 100) / 100,
+      totalSGST: Math.round(totalSGST * 100) / 100,
+      totalIGST: Math.round(totalIGST * 100) / 100,
+      creditNotesTotal: Math.round(creditNotesTotal * 100) / 100,
+      nilRatedSales: Math.round(nilRatedSales * 100) / 100,
+      netTaxLiability: Math.round(netTaxLiability * 100) / 100,
+      isReconciled,
+    };
+  }, [rateBreakdown, activeInvoices, gstSettings.defaultGstRate]);
+
+  // Supply Distribution (Intra vs Inter) using actual seller state & customer place of supply
   const supplyDistribution = useMemo(() => {
     let intraTaxable = 0;
+    let intraCgst = 0;
+    let intraSgst = 0;
     let interTaxable = 0;
+    let interIgst = 0;
 
     activeInvoices.forEach(inv => {
       const tax = calculateInvoiceTax(inv, gstSettings.stateCode, customers);
       if (tax.supplyType === 'intra') {
         intraTaxable += tax.taxableValue;
+        intraCgst += tax.cgst;
+        intraSgst += tax.sgst;
       } else {
         interTaxable += tax.taxableValue;
+        interIgst += tax.igst;
       }
     });
 
     const total = intraTaxable + interTaxable || 1;
     return {
       intraTaxable,
+      intraCgst,
+      intraSgst,
       interTaxable,
+      interIgst,
       intraPercent: Math.round((intraTaxable / total) * 100),
       interPercent: Math.round((interTaxable / total) * 100),
     };
@@ -177,9 +222,15 @@ export const GSTPage: React.FC = () => {
 
   const handleSaveSettings = (e: React.FormEvent) => {
     e.preventDefault();
+    const cleanedGstin = formGstin.trim().toUpperCase();
+    const gstinPattern = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/;
+    if (!gstinPattern.test(cleanedGstin)) {
+      showToast('Invalid GSTIN format. Expected 15 characters (e.g. 29AABCK1234L1Z5).', 'error');
+      return;
+    }
     const stateName = getStateNameByCode(formStateCode);
     updateGstSettings({
-      gstin: formGstin.trim().toUpperCase(),
+      gstin: cleanedGstin,
       businessState: stateName,
       stateCode: formStateCode,
       defaultGstRate: Number(formDefaultRate),
@@ -188,6 +239,28 @@ export const GSTPage: React.FC = () => {
       eWayBillThreshold: Number(formEWayBillThreshold) || 50000,
     });
     showToast('GST configuration updated successfully');
+  };
+
+  const handleExportGSTJson = () => {
+    const payload = {
+      gstin: gstSettings.gstin,
+      legalName: store.name,
+      stateCode: gstSettings.stateCode,
+      period: currentMonthLabel,
+      reportType: reportKind.toUpperCase(),
+      summary: dashboardStats,
+      rateWiseBreakdown: rateBreakdown,
+      invoices: filteredReportRows,
+      note: 'Generated report only — not submitted to the GST portal.',
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${reportKind.toUpperCase()}_${gstSettings.gstin}_${todayStr}.json`;
+    link.click();
+    URL.revokeObjectURL(url);
+    showToast(`${reportKind.toUpperCase()} JSON exported (for review/portal upload)`);
   };
 
   // CSV Export for GSTR-1
@@ -257,14 +330,47 @@ export const GSTPage: React.FC = () => {
             <Download className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">Export GSTR-1 (CSV)</span>
           </button>
-          <button
-            onClick={() => setActiveTab('settings')}
-            className="btn-primary text-xs py-2.5 px-4 gap-1.5 shadow-md shadow-indigo-500/20"
-          >
-            <Building2 className="w-4 h-4" />
-            <span>GST Settings</span>
-          </button>
         </div>
+      </div>
+
+      {/* Top Navigation Buttons */}
+      <div className="flex flex-wrap items-center gap-3">
+        <button
+          type="button"
+          onClick={() => setActiveTab('overview')}
+          className={`px-4 py-2.5 rounded-xl text-xs font-bold border transition-all whitespace-nowrap flex items-center gap-2 cursor-pointer ${
+            activeTab === 'overview'
+              ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm shadow-indigo-500/20'
+              : 'bg-white text-slate-700 border-slate-200 hover:bg-indigo-50/50 hover:border-indigo-300 hover:text-indigo-700'
+          }`}
+        >
+          <Calculator className="w-4 h-4" />
+          GST Summary &amp; Rates
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('reports')}
+          className={`px-4 py-2.5 rounded-xl text-xs font-bold border transition-all whitespace-nowrap flex items-center gap-2 cursor-pointer ${
+            activeTab === 'reports'
+              ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm shadow-indigo-500/20'
+              : 'bg-white text-slate-700 border-slate-200 hover:bg-indigo-50/50 hover:border-indigo-300 hover:text-indigo-700'
+          }`}
+        >
+          <FileText className="w-4 h-4" />
+          GST Reports (GSTR-1 Table)
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('settings')}
+          className={`px-4 py-2.5 rounded-xl text-xs font-bold border transition-all whitespace-nowrap flex items-center gap-2 cursor-pointer ${
+            activeTab === 'settings'
+              ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm shadow-indigo-500/20'
+              : 'bg-white text-slate-700 border-slate-200 hover:bg-indigo-50/50 hover:border-indigo-300 hover:text-indigo-700'
+          }`}
+        >
+          <Building2 className="w-4 h-4" />
+          GST Settings &amp; Configuration
+        </button>
       </div>
 
       {/* Business GSTIN Identity Banner */}
@@ -374,41 +480,34 @@ export const GSTPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Tabs */}
-      <div className="flex border-b border-slate-200 overflow-x-auto gap-2 text-xs font-bold no-scrollbar">
-        <button
-          onClick={() => setActiveTab('overview')}
-          className={`py-3 px-4 border-b-2 whitespace-nowrap transition-colors flex items-center gap-2 ${
-            activeTab === 'overview'
-              ? 'border-indigo-600 text-indigo-600'
-              : 'border-transparent text-slate-500 hover:text-slate-800'
-          }`}
-        >
-          <Calculator className="w-4 h-4" />
-          GST Summary & Rates
-        </button>
-        <button
-          onClick={() => setActiveTab('reports')}
-          className={`py-3 px-4 border-b-2 whitespace-nowrap transition-colors flex items-center gap-2 ${
-            activeTab === 'reports'
-              ? 'border-indigo-600 text-indigo-600'
-              : 'border-transparent text-slate-500 hover:text-slate-800'
-          }`}
-        >
-          <FileText className="w-4 h-4" />
-          GST Reports (GSTR-1 Table)
-        </button>
-        <button
-          onClick={() => setActiveTab('settings')}
-          className={`py-3 px-4 border-b-2 whitespace-nowrap transition-colors flex items-center gap-2 ${
-            activeTab === 'settings'
-              ? 'border-indigo-600 text-indigo-600'
-              : 'border-transparent text-slate-500 hover:text-slate-800'
-          }`}
-        >
-          <Building2 className="w-4 h-4" />
-          GST Settings & Configuration
-        </button>
+      {/* Reconciliation Notice & Secondary Tax Summary */}
+      {!dashboardStats.isReconciled && (
+        <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-center gap-2">
+          <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+          <span>Reconciliation Warning: CGST + SGST + IGST differs slightly from Output GST due to rounding. Review rate-wise breakdown.</span>
+        </div>
+      )}
+      <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs">
+        <div className="bg-white rounded-2xl border border-slate-100 p-3.5 shadow-sm">
+          <p className="text-slate-400 font-semibold">Exempt Sales</p>
+          <p className="font-mono font-bold text-slate-900 mt-1">{formatCurrency(0)}</p>
+        </div>
+        <div className="bg-white rounded-2xl border border-slate-100 p-3.5 shadow-sm">
+          <p className="text-slate-400 font-semibold">Nil-rated Sales (0%)</p>
+          <p className="font-mono font-bold text-slate-900 mt-1">{formatCurrency(dashboardStats.nilRatedSales)}</p>
+        </div>
+        <div className="bg-white rounded-2xl border border-slate-100 p-3.5 shadow-sm">
+          <p className="text-slate-400 font-semibold">Non-GST Sales</p>
+          <p className="font-mono font-bold text-slate-900 mt-1">{formatCurrency(0)}</p>
+        </div>
+        <div className="bg-white rounded-2xl border border-slate-100 p-3.5 shadow-sm">
+          <p className="text-slate-400 font-semibold">Credit Notes / Returns</p>
+          <p className="font-mono font-bold text-rose-600 mt-1">{formatCurrency(dashboardStats.creditNotesTotal)}</p>
+        </div>
+        <div className="bg-indigo-50/60 rounded-2xl border border-indigo-100 p-3.5 shadow-sm col-span-2 sm:col-span-1">
+          <p className="text-indigo-700 font-semibold">Net Tax Liability</p>
+          <p className="font-mono font-black text-indigo-800 mt-1">{formatCurrency(dashboardStats.netTaxLiability)}</p>
+        </div>
       </div>
 
       {/* TAB 1: GST Overview & Summary */}
@@ -422,11 +521,11 @@ export const GSTPage: React.FC = () => {
             </div>
             <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
               {[
-                { id: 'today', label: 'Today (16 Sep)' },
-                { id: 'month', label: 'This Month (Sep 2026)' },
-                { id: 'last_month', label: 'Last Month (Aug 2026)' },
-                { id: 'quarter', label: 'Q2 (Jul - Sep 2026)' },
-                { id: 'all', label: 'All Invoices' },
+                { id: 'today', label: 'Today' },
+                { id: 'month', label: `This Month (${currentMonthLabel})` },
+                { id: 'last_month', label: 'Last Month' },
+                { id: 'quarter', label: 'This Quarter' },
+                { id: 'all', label: 'All Finalized' },
               ].map(p => (
                 <button
                   key={p.id}
@@ -460,21 +559,28 @@ export const GSTPage: React.FC = () => {
                 <thead>
                   <tr>
                     <th>GST Rate</th>
+                    <th>Transactions</th>
                     <th>Taxable Sales</th>
                     <th>CGST (Central)</th>
                     <th>SGST (State)</th>
                     <th>IGST (Integrated)</th>
                     <th className="text-right">Total GST</th>
+                    <th className="text-right">Details</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-xs">
-                  {rateBreakdown.map(row => (
+                  {rateBreakdown.map(row => {
+                    const txCount = activeInvoices.filter(inv =>
+                      inv.items.some(it => Number(it.gstRate) === row.rate)
+                    ).length;
+                    return (
                     <tr key={row.rate} className="hover:bg-slate-50/70 transition-colors">
                       <td>
                         <span className="font-bold text-slate-800 bg-slate-100 px-2.5 py-1 rounded-lg font-mono">
                           {row.rateLabel}
                         </span>
                       </td>
+                      <td className="font-mono text-slate-600">{txCount}</td>
                       <td>
                         <span className="font-medium text-slate-900 font-mono">
                           {formatCurrency(row.taxableValue)}
@@ -498,12 +604,23 @@ export const GSTPage: React.FC = () => {
                       <td className="text-right font-mono font-bold text-indigo-700">
                         {formatCurrency(row.totalTax)}
                       </td>
+                      <td className="text-right">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedRateModal(row.rate)}
+                          className="text-indigo-600 font-semibold hover:underline text-[11px] cursor-pointer"
+                        >
+                          View Details
+                        </button>
+                      </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
                 <tfoot className="bg-slate-50 border-t-2 border-slate-200 font-bold text-xs">
                   <tr>
                     <td>Total</td>
+                    <td className="font-mono text-slate-700">{activeInvoices.length}</td>
                     <td className="font-mono text-slate-900">
                       {formatCurrency(rateBreakdown.reduce((s, r) => s + r.taxableValue, 0))}
                     </td>
@@ -519,6 +636,7 @@ export const GSTPage: React.FC = () => {
                     <td className="text-right font-mono text-indigo-700 font-black">
                       {formatCurrency(rateBreakdown.reduce((s, r) => s + r.totalTax, 0))}
                     </td>
+                    <td></td>
                   </tr>
                 </tfoot>
               </table>
@@ -538,12 +656,16 @@ export const GSTPage: React.FC = () => {
                 </span>
               </div>
               <p className="text-xs text-slate-500">
-                Supplies within Karnataka ({gstSettings.stateCode}) split equally into CGST & SGST.
+                Supplies within {gstSettings.businessState} ({gstSettings.stateCode}) split equally into CGST &amp; SGST.
               </p>
-              <div className="pt-2">
-                <div className="flex justify-between text-xs mb-1 font-semibold">
+              <div className="pt-2 space-y-1">
+                <div className="flex justify-between text-xs font-semibold">
                   <span className="text-slate-600">Local Taxable Sales:</span>
                   <span className="font-mono text-slate-900">{formatCurrency(supplyDistribution.intraTaxable)}</span>
+                </div>
+                <div className="flex justify-between text-[11px] text-slate-500">
+                  <span>CGST: <strong className="font-mono">{formatCurrency(supplyDistribution.intraCgst)}</strong></span>
+                  <span>SGST: <strong className="font-mono">{formatCurrency(supplyDistribution.intraSgst)}</strong></span>
                 </div>
                 <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
                   <div className="bg-emerald-500 h-2 rounded-full" style={{ width: `${Math.max(5, supplyDistribution.intraPercent)}%` }} />
@@ -562,12 +684,15 @@ export const GSTPage: React.FC = () => {
                 </span>
               </div>
               <p className="text-xs text-slate-500">
-                Supplies to Tamil Nadu, Maharashtra, etc. attract 100% IGST.
+                Supplies outside {gstSettings.businessState} ({gstSettings.stateCode}) attract IGST.
               </p>
-              <div className="pt-2">
-                <div className="flex justify-between text-xs mb-1 font-semibold">
+              <div className="pt-2 space-y-1">
+                <div className="flex justify-between text-xs font-semibold">
                   <span className="text-slate-600">Interstate Taxable Sales:</span>
                   <span className="font-mono text-slate-900">{formatCurrency(supplyDistribution.interTaxable)}</span>
+                </div>
+                <div className="text-[11px] text-slate-500">
+                  IGST: <strong className="font-mono text-amber-700">{formatCurrency(supplyDistribution.interIgst)}</strong>
                 </div>
                 <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
                   <div className="bg-amber-500 h-2 rounded-full" style={{ width: `${Math.max(5, supplyDistribution.interPercent)}%` }} />
@@ -592,44 +717,100 @@ export const GSTPage: React.FC = () => {
                     <span className="font-bold text-slate-900">GSTR-1</span>
                     <span className="text-slate-500">· Outward Supplies Statement</span>
                     <span className="bg-amber-50 text-amber-700 border border-amber-200 font-bold px-2 py-0.5 rounded text-[10px]">
-                      Upcoming
+                      {gstr1Status}
                     </span>
                   </div>
                   <p className="text-slate-500 mt-1">
-                    Tax period: <strong>September 2026</strong> · Due date: <strong className="text-slate-800">11 Oct 2026</strong>
+                    Tax period: <strong>{currentMonthLabel}</strong> · Due date: <strong className="text-slate-800">{gstr1DueDate}</strong>
                   </p>
                 </div>
-                <button
-                  onClick={handleExportGSTR1}
-                  className="btn-secondary text-xs py-1.5 px-3 gap-1"
-                >
-                  <Download className="w-3.5 h-3.5" /> Export Data
-                </button>
+                <div className="flex items-center gap-2">
+                  <select
+                    value={gstr1Status}
+                    onChange={e => {
+                      setGstr1Status(e.target.value);
+                      localStorage.setItem('billflow_gstr1_status', e.target.value);
+                    }}
+                    className="input-base text-xs py-1 px-2 w-auto"
+                  >
+                    {['Upcoming', 'Due Soon', 'Overdue', 'Filed', 'Payment Pending'].map(st => <option key={st} value={st}>{st}</option>)}
+                  </select>
+                  <button onClick={handleExportGSTR1} className="btn-secondary text-xs py-1.5 px-3 gap-1">
+                    <Download className="w-3.5 h-3.5" /> CSV
+                  </button>
+                </div>
               </div>
 
               <div className="p-4 flex items-center justify-between flex-wrap gap-2">
                 <div>
                   <div className="flex items-center gap-2">
                     <span className="font-bold text-slate-900">GSTR-3B</span>
-                    <span className="text-slate-500">· Monthly Summary Return & Payment</span>
+                    <span className="text-slate-500">· Monthly Summary Return &amp; Payment</span>
                     <span className="bg-amber-50 text-amber-700 border border-amber-200 font-bold px-2 py-0.5 rounded text-[10px]">
-                      Upcoming
+                      {gstr3bStatus}
                     </span>
                   </div>
                   <p className="text-slate-500 mt-1">
-                    Tax period: <strong>September 2026</strong> · Due date: <strong className="text-slate-800">20 Oct 2026</strong> · Net tax: <strong className="text-indigo-700 font-mono">{formatCurrency(dashboardStats.outputGST)}</strong>
+                    Tax period: <strong>{currentMonthLabel}</strong> · Due date: <strong className="text-slate-800">{gstr3bDueDate}</strong> · Net tax: <strong className="text-indigo-700 font-mono">{formatCurrency(dashboardStats.netTaxLiability)}</strong>
                   </p>
                 </div>
-                <span className="text-slate-400 text-xs">Ready for filing</span>
+                <select
+                  value={gstr3bStatus}
+                  onChange={e => {
+                    setGstr3bStatus(e.target.value);
+                    localStorage.setItem('billflow_gstr3b_status', e.target.value);
+                  }}
+                  className="input-base text-xs py-1 px-2 w-auto"
+                >
+                  {['Upcoming', 'Due Soon', 'Overdue', 'Filed', 'Payment Pending'].map(st => <option key={st} value={st}>{st}</option>)}
+                </select>
               </div>
             </div>
           </div>
         </div>
       )}
 
-      {/* TAB 2: GST Reports (GSTR-1 Outward Supplies Table) */}
+      {/* TAB 2: GST Reports (GSTR-1 / 3B / 2B / HSN / B2B / B2C / Notes) */}
       {activeTab === 'reports' && (
         <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 bg-white p-3 rounded-2xl border border-slate-100 shadow-sm text-xs">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {([
+                { id: 'gstr1', label: 'GSTR-1' },
+                { id: 'gstr3b', label: 'GSTR-3B' },
+                { id: 'gstr2b', label: 'GSTR-2B (ITC)' },
+                { id: 'hsn', label: 'HSN/SAC' },
+                { id: 'b2b', label: 'B2B Sales' },
+                { id: 'b2c', label: 'B2C Sales' },
+                { id: 'notes', label: 'Credit/Debit Notes' },
+              ] as const).map(r => (
+                <button
+                  key={r.id}
+                  type="button"
+                  onClick={() => {
+                    setReportKind(r.id);
+                    if (r.id === 'b2b') setB2bFilter('b2b');
+                    else if (r.id === 'b2c') setB2bFilter('b2c');
+                    else setB2bFilter('all');
+                  }}
+                  className={`px-3 py-1.5 rounded-xl font-semibold cursor-pointer ${reportKind === r.id ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}`}
+                >
+                  {r.label}
+                </button>
+              ))}
+            </div>
+            <div className="flex items-center gap-2">
+              <button type="button" onClick={handleExportGSTR1} className="btn-secondary text-xs py-1.5 px-3 gap-1">
+                <Download className="w-3.5 h-3.5" /> CSV
+              </button>
+              <button type="button" onClick={handleExportGSTJson} className="btn-secondary text-xs py-1.5 px-3 gap-1">
+                <Download className="w-3.5 h-3.5" /> JSON
+              </button>
+            </div>
+          </div>
+          <p className="text-[11px] text-slate-500 px-1">
+            Note: Downloading a report prepares data for review or GST portal upload; it does <strong>not</strong> submit a return to the GST portal automatically.
+          </p>
           {/* Controls: Search and Filters */}
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
             <div className="relative flex-1 max-w-sm">
@@ -1062,6 +1243,37 @@ export const GSTPage: React.FC = () => {
           }}
         />
       )}
+
+      {/* GST Rate Drilldown Modal */}
+      <Modal
+        isOpen={selectedRateModal !== null}
+        onClose={() => setSelectedRateModal(null)}
+        title={`Invoices with ${selectedRateModal}% GST`}
+        footer={<Button onClick={() => setSelectedRateModal(null)}>Close</Button>}
+      >
+        <div className="divide-y divide-slate-100 text-xs max-h-80 overflow-y-auto">
+          {activeInvoices
+            .filter(inv => selectedRateModal !== null && inv.items.some(it => Number(it.gstRate) === selectedRateModal))
+            .map(inv => {
+              const tax = calculateInvoiceTax(inv, gstSettings.stateCode, customers);
+              return (
+                <div key={inv.id} className="py-2.5 flex items-center justify-between gap-2">
+                  <div>
+                    <p className="font-mono font-bold text-slate-900">{inv.invoiceNumber}</p>
+                    <p className="text-slate-500">{inv.customerName} · {inv.date}</p>
+                  </div>
+                  <div className="text-right font-mono">
+                    <p className="font-semibold text-slate-800">{formatCurrency(tax.taxableValue)}</p>
+                    <p className="text-[11px] text-indigo-700">Tax: {formatCurrency(tax.totalTax)}</p>
+                  </div>
+                </div>
+              );
+            })}
+          {activeInvoices.filter(inv => selectedRateModal !== null && inv.items.some(it => Number(it.gstRate) === selectedRateModal)).length === 0 && (
+            <p className="py-6 text-center text-slate-400">No finalized invoices match this GST rate in the selected period.</p>
+          )}
+        </div>
+      </Modal>
     </div>
   );
 };

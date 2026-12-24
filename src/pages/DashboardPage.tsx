@@ -460,7 +460,6 @@ const DashboardPage: React.FC = () => {
     const {
       state,
       trialDaysRemaining = 0,
-      gracePeriodDaysRemaining = 4,
       expiryDate,
       planName,
     } = ownerSubscription;
@@ -487,7 +486,7 @@ const DashboardPage: React.FC = () => {
         path: '/subscription/required',
       };
     }
-    if (state === 'expired_restricted') {
+    if (state === 'expired_restricted' || state === 'grace_period') {
       return {
         label: 'Paid Expired',
         detail: `Your ${planName} subscription expired on ${expiryDate}.`,
@@ -496,17 +495,6 @@ const DashboardPage: React.FC = () => {
         iconBg: 'bg-rose-600 text-white',
         action: 'Renew Plan',
         path: '/subscription/required',
-      };
-    }
-    if (state === 'grace_period') {
-      return {
-        label: 'Grace Period',
-        detail: `${gracePeriodDaysRemaining} days remaining to renew before billing features lock.`,
-        icon: AlertTriangle,
-        wrapper: 'bg-orange-50 border-orange-200 text-orange-950',
-        iconBg: 'bg-orange-500 text-white',
-        action: 'Renew Now',
-        path: '/subscription',
       };
     }
     if (state === 'trial') {

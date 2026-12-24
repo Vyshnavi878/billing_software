@@ -9,28 +9,48 @@ export interface DateFilterRange {
   endDate?: string;
 }
 
-export const BASE_SYSTEM_DATE = '2026-09-16';
+const fmtLocalIso = (d: Date): string =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+export const getTodayIso = (): string => fmtLocalIso(new Date());
+export const BASE_SYSTEM_DATE = getTodayIso();
 
 /**
  * Checks if a given ISO date string (YYYY-MM-DD) falls within the selected date range
+ * using the browser/business local timezone.
  */
 export const isDateInRange = (dateStr?: string, filter?: DateFilterRange): boolean => {
   if (!dateStr) return false;
   if (!filter) return true;
 
   const date = dateStr.slice(0, 10);
+  const now = new Date();
+  now.setHours(0, 0, 0, 0);
+  const todayIso = fmtLocalIso(now);
 
   switch (filter.preset) {
     case 'today':
-      return date === BASE_SYSTEM_DATE;
-    case 'yesterday':
-      return date === '2026-09-15';
-    case 'this_week':
-      return date >= '2026-09-10' && date <= '2026-09-16';
-    case 'this_month':
-      return date >= '2026-09-01' && date <= '2026-09-30';
-    case 'last_month':
-      return date >= '2026-08-01' && date <= '2026-08-31';
+      return date === todayIso;
+    case 'yesterday': {
+      const y = new Date(now);
+      y.setDate(y.getDate() - 1);
+      return date === fmtLocalIso(y);
+    }
+    case 'this_week': {
+      const w = new Date(now);
+      w.setDate(w.getDate() - 6);
+      return date >= fmtLocalIso(w) && date <= todayIso;
+    }
+    case 'this_month': {
+      const mStart = fmtLocalIso(new Date(now.getFullYear(), now.getMonth(), 1));
+      const mEnd = fmtLocalIso(new Date(now.getFullYear(), now.getMonth() + 1, 0));
+      return date >= mStart && date <= mEnd;
+    }
+    case 'last_month': {
+      const lmStart = fmtLocalIso(new Date(now.getFullYear(), now.getMonth() - 1, 1));
+      const lmEnd = fmtLocalIso(new Date(now.getFullYear(), now.getMonth(), 0));
+      return date >= lmStart && date <= lmEnd;
+    }
     case 'custom':
       if (filter.startDate && filter.endDate) {
         return date >= filter.startDate && date <= filter.endDate;
@@ -74,9 +94,9 @@ export const calculateReportsDashboardKPIs = (
   customers: Customer[],
   dateFilter: DateFilterRange
 ) => {
-  // Filter records by date range
+  // Finalized invoices only (exclude draft & cancelled)
   const filteredInvoices = invoices.filter(
-    i => i.status !== 'cancelled' && isDateInRange(i.date, dateFilter)
+    i => i.status !== 'cancelled' && i.status !== 'draft' && isDateInRange(i.date, dateFilter)
   );
 
   const filteredPayments = payments.filter(
@@ -87,34 +107,44 @@ export const calculateReportsDashboardKPIs = (
     e => isDateInRange(e.date, dateFilter)
   );
 
-  // 1. Total Sales (Billed value)
+  // Physical products only (exclude services from inventory counts)
+  const physicalProducts = products.filter(p => p.itemType !== 'service');
+  const productById = new Map(physicalProducts.map(p => [p.id, p]));
+
+  // 1. Total Sales (Billed finalized value)
   const totalSales = filteredInvoices.reduce((sum, i) => sum + i.total, 0);
+  const totalSalesExclGst = filteredInvoices.reduce((sum, i) => sum + Math.max(0, i.total - (i.gst || 0)), 0);
 
-  // 2. Total Revenue (Collected amount on invoices)
-  const totalRevenue = filteredInvoices.reduce((sum, i) => sum + i.paid, 0);
-
-  // 3. Total Payments Received (From payments ledger)
+  // 2 & 3. Total Revenue & Payments Received (reconciled to actual successful payment collections)
   const totalPaymentsReceived = filteredPayments.reduce((sum, p) => sum + p.amount, 0);
+  const totalRevenue = totalPaymentsReceived;
 
-  // 4. Pending Payments (Unpaid balance on active invoices)
+  // 4. Pending Payments (current outstanding balance on finalized invoices in scope)
   const pendingPayments = filteredInvoices.reduce((sum, i) => sum + i.balance, 0);
 
-  // 5. Total Expenses
+  // 5. Total Operating Expenses
   const totalExpenses = filteredExpenses.reduce((sum, e) => sum + e.amount, 0);
 
-  // 6. Estimated Business Profit Summary & Profit Margin
-  const estimatedProfit = totalSales - totalExpenses;
-  const profitMargin = totalSales > 0 ? Math.round((estimatedProfit / totalSales) * 100) : 0;
+  // 6. COGS & Estimated Profit = (Sales excl. GST) - COGS - Operating Expenses
+  const totalCogs = filteredInvoices.reduce((sum, inv) => {
+    return sum + (inv.items || []).reduce((iSum, item) => {
+      const prod = productById.get(item.productId);
+      if (!prod) return iSum;
+      return iSum + (Number(item.quantity) || 0) * (Number(prod.costPrice) || 0);
+    }, 0);
+  }, 0);
+  const estimatedProfit = totalSalesExclGst - totalCogs - totalExpenses;
+  const profitMargin = totalSalesExclGst > 0 ? Math.round((estimatedProfit / totalSalesExclGst) * 100) : 0;
 
   // 7. Total Customers
   const totalCustomers = customers.length;
 
-  // 8. Low-Stock Products count
-  const lowStockProductsCount = products.filter(
+  // 8. Low-Stock Products count (current physical inventory status, independent of date filter)
+  const lowStockProductsCount = physicalProducts.filter(
     p => p.stock > 0 && p.stock <= (p.minStock || 5)
   ).length;
 
-  const outOfStockProductsCount = products.filter(p => p.stock === 0).length;
+  const outOfStockProductsCount = physicalProducts.filter(p => p.stock === 0).length;
 
   return {
     totalSales,
@@ -139,7 +169,7 @@ export const generateSalesReportData = (
   dateFilter: DateFilterRange
 ) => {
   const filtered = invoices.filter(
-    i => i.status !== 'cancelled' && isDateInRange(i.date, dateFilter)
+    i => i.status !== 'cancelled' && i.status !== 'draft' && isDateInRange(i.date, dateFilter)
   );
 
   const totalSales = filtered.reduce((sum, i) => sum + i.total, 0);
@@ -204,13 +234,13 @@ export const generateRevenueReportData = (
   dateFilter: DateFilterRange
 ) => {
   const filteredInvoices = invoices.filter(
-    i => i.status !== 'cancelled' && isDateInRange(i.date, dateFilter)
+    i => i.status !== 'cancelled' && i.status !== 'draft' && isDateInRange(i.date, dateFilter)
   );
 
   const totalBilled = filteredInvoices.reduce((sum, i) => sum + i.total, 0);
   const totalCollected = filteredInvoices.reduce((sum, i) => sum + i.paid, 0);
   const totalPending = filteredInvoices.reduce((sum, i) => sum + i.balance, 0);
-  const collectionEfficiency = totalBilled > 0 ? Math.round((totalCollected / totalBilled) * 100) : 100;
+  const collectionEfficiency = totalBilled > 0 ? Math.round((totalCollected / totalBilled) * 100) : 0;
 
   // Breakdown by payment method
   const methodMap: Record<string, number> = {
@@ -321,31 +351,36 @@ export const generateCustomerReportData = (
  */
 export const generateInventoryReportData = (
   products: Product[],
-  invoices: Invoice[]
+  invoices: Invoice[],
+  dateFilter?: DateFilterRange
 ) => {
-  const totalProducts = products.length;
-  const totalStockUnits = products.reduce((sum, p) => sum + p.stock, 0);
-  const totalCatalogValuation = products.reduce((sum, p) => sum + (p.stock * p.price), 0);
-  const totalCostValuation = products.reduce((sum, p) => sum + (p.stock * (p.costPrice || p.price * 0.7)), 0);
+  // Exclude services from physical inventory quantities and valuation
+  const physicalProducts = products.filter(p => p.itemType !== 'service');
+  const totalProducts = physicalProducts.length;
+  const totalStockUnits = physicalProducts.reduce((sum, p) => sum + p.stock, 0);
+  const totalCatalogValuation = physicalProducts.reduce((sum, p) => sum + (p.stock * p.price), 0);
+  const totalCostValuation = physicalProducts.reduce((sum, p) => sum + (p.stock * (p.costPrice || 0)), 0);
 
-  const lowStockProducts = products.filter(p => p.stock > 0 && p.stock <= (p.minStock || 5));
-  const outOfStockProducts = products.filter(p => p.stock === 0);
+  const lowStockProducts = physicalProducts.filter(p => p.stock > 0 && p.stock <= (p.minStock || 5));
+  const outOfStockProducts = physicalProducts.filter(p => p.stock === 0);
 
-  // Best selling products from all active invoices
+  // Best selling products from finalized invoices in selected reporting period
   const itemMap = new Map<string, { product: Product; unitsSold: number; revenue: number }>();
-  products.forEach(p => {
+  physicalProducts.forEach(p => {
     itemMap.set(p.id, { product: p, unitsSold: 0, revenue: 0 });
   });
 
-  invoices.filter(i => i.status !== 'cancelled').forEach(inv => {
-    (inv.items || []).forEach(item => {
-      if (itemMap.has(item.productId)) {
-        const entry = itemMap.get(item.productId)!;
-        entry.unitsSold += item.quantity || 0;
-        entry.revenue += item.total || 0;
-      }
+  invoices
+    .filter(i => i.status !== 'cancelled' && i.status !== 'draft' && isDateInRange(i.date, dateFilter))
+    .forEach(inv => {
+      (inv.items || []).forEach(item => {
+        if (itemMap.has(item.productId)) {
+          const entry = itemMap.get(item.productId)!;
+          entry.unitsSold += item.quantity || 0;
+          entry.revenue += item.total || 0;
+        }
+      });
     });
-  });
 
   const bestSellingProducts = Array.from(itemMap.values())
     .filter(e => e.unitsSold > 0)
@@ -425,7 +460,7 @@ export const generateGSTReportData = (
   dateFilter: DateFilterRange
 ) => {
   const filtered = invoices.filter(
-    i => i.status !== 'cancelled' && isDateInRange(i.date, dateFilter)
+    i => i.status !== 'cancelled' && i.status !== 'draft' && isDateInRange(i.date, dateFilter)
   );
 
   let taxableSales = 0;

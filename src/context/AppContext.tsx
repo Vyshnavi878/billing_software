@@ -445,8 +445,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const targetPlan = subscriptionPlans.find(p => p.id === planId) || subscriptionPlans[1];
     const now = new Date();
     const paidThrough = new Date(now.getTime() + ((cycle || 'monthly') === 'yearly' ? 365 : 30) * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+    let wasSuspended = false;
 
     setOwnerSubscription(prev => {
+      // Payment success must never automatically unsuspend a manually suspended account
+      if (prev.state === 'suspended') {
+        wasSuspended = true;
+        const updated: OwnerSubscriptionDetails = {
+          ...prev,
+          state: 'suspended',
+          planId: targetPlan.id,
+          planName: targetPlan.name,
+          billingCycle: cycle || prev.billingCycle,
+          amount: (cycle || prev.billingCycle) === 'yearly' ? targetPlan.priceYearly : targetPlan.priceMonthly,
+          expiryDate: paidThrough,
+          paidThroughDate: paidThrough,
+          isTrial: false,
+          hasPaidSubscription: true,
+          trialDaysRemaining: 0,
+        };
+        localStorage.setItem('billing_mock_sub_state', 'suspended');
+        localStorage.setItem('billing_mock_sub_details', JSON.stringify(updated));
+        return updated;
+      }
+
       const updated: OwnerSubscriptionDetails = {
         ...prev,
         state: 'active',
@@ -464,7 +486,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       localStorage.setItem('billing_mock_sub_details', JSON.stringify(updated));
       return updated;
     });
-    showToast('Subscription renewed successfully! All features active.', 'success');
+    if (wasSuspended) {
+      showToast('Payment recorded, but your account remains manually suspended. Contact support to restore access.', 'warning');
+    } else {
+      showToast('Subscription renewed successfully! All features active.', 'success');
+    }
   }, [subscriptionPlans, showToast]);
 
   const cancelOwnerSubscription = useCallback(() => {

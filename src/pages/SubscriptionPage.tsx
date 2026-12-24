@@ -9,129 +9,70 @@ import { useApp } from '../context/AppContext';
 import {
   StatusBadge, StatCard, ConfirmationModal, DataTable,
 } from '../components/ui';
+import { getRemainingTrialDays, getTrialReminderTier } from '../utils/trialUtils';
 import type { SubscriptionPlan, AdminSubscriptionPayment, SubscriptionStatus } from '../types';
 
-interface OwnerTier {
-  id: string;
-  name: 'Basic' | 'Standard' | 'Premium';
-  tag: string;
-  priceMonthly: number;
-  priceYearly: number;
-  popular?: boolean;
-  maxInvoices: number | 'Unlimited';
-  maxProducts: number | 'Unlimited';
-  maxUsers: number;
-  storageGb: number;
-  gstReports: string;
-  whatsapp: boolean;
-  support: string;
-  features: string[];
-}
+const getPlanPrice = (plan: SubscriptionPlan): number => plan.price ?? plan.priceMonthly;
+const getPlanDuration = (plan: SubscriptionPlan): string =>
+  plan.durationLabel || (plan.durationMonths ? `${plan.durationMonths} Month${plan.durationMonths > 1 ? 's' : ''}` : 'Fixed Term');
 
-const calcYearly = (monthly: number) => Math.round(monthly * 12 * 0.8);
-
-const OWNER_TIERS: OwnerTier[] = [
-  {
-    id: 'plan-basic',
-    name: 'Basic',
-    tag: 'Essential billing for small shops',
-    priceMonthly: 999,
-    priceYearly: calcYearly(999),
-    maxInvoices: 100,
-    maxProducts: 50,
-    maxUsers: 1,
-    storageGb: 1,
-    gstReports: 'Basic',
-    whatsapp: false,
-    support: 'Email',
-    features: [
-      '100 monthly invoices',
-      '50 products',
-      '1 staff user',
-      '1 GB cloud storage',
-      'Basic GST reports',
-      'WhatsApp sharing: Not Included',
-      'Email support',
-    ],
-  },
-  {
-    id: 'plan-standard',
-    name: 'Standard',
-    tag: 'Best for growing retail & GST stores',
-    priceMonthly: 2499,
-    priceYearly: calcYearly(2499),
-    popular: true,
-    maxInvoices: 'Unlimited',
-    maxProducts: 5000,
-    maxUsers: 5,
-    storageGb: 10,
-    gstReports: 'Full GSTR-1 & GSTR-3B',
-    whatsapp: true,
-    support: 'Chat & Email',
-    features: [
-      'Unlimited monthly invoices',
-      '5,000 products',
-      '5 staff users',
-      '10 GB cloud storage',
-      'Full GSTR-1 & GSTR-3B reports',
-      'WhatsApp invoice sharing included',
-      'Chat & Email support',
-    ],
-  },
-  {
-    id: 'plan-premium',
-    name: 'Premium',
-    tag: 'High-volume multi-staff businesses',
-    priceMonthly: 5999,
-    priceYearly: calcYearly(5999),
-    maxInvoices: 'Unlimited',
-    maxProducts: 'Unlimited',
-    maxUsers: 50,
-    storageGb: 100,
-    gstReports: 'Full reports & Audit Export',
-    whatsapp: true,
-    support: 'Dedicated Support',
-    features: [
-      'Unlimited monthly invoices',
-      'Unlimited products',
-      '50 staff users',
-      '100 GB cloud storage',
-      'Full reports & Audit Export',
-      'WhatsApp invoice sharing included',
-      'Dedicated support',
-    ],
-  },
+const DEFAULT_INCLUDED_FEATURES = [
+  'All BillFlow Cloud features included',
+  'Unlimited invoices and customers',
+  'Complete inventory and GST reports',
+  'Full multi-user staff access',
 ];
 
 export const SubscriptionPage: React.FC = () => {
   const {
-    adminSubscriptionPayments, adminCoupons, invoices, products,
+    subscriptionPlans, adminSubscriptionPayments, adminCoupons, invoices, products,
     showToast, store, ownerSubscription,
     renewOwnerSubscription, cancelOwnerSubscription, processMockPayment,
   } = useApp();
 
-  // Map any legacy planId to the exact 3 tiers
-  const resolveInitialTierId = (planId?: string) => {
-    const id = (planId || '').toLowerCase();
-    if (id.includes('basic') || id.includes('starter')) return 'plan-basic';
-    if (id.includes('premium') || id.includes('enterprise') || id.includes('annual') || id.includes('3year')) return 'plan-premium';
-    return 'plan-standard';
-  };
+  // Single source of truth: actual plans configured in Super Admin → Subscription Plans
+  const availablePlans = subscriptionPlans;
 
   // Active subscription state synced with global store
-  const [currentPlanId, setCurrentPlanId] = useState<string>(() => resolveInitialTierId(ownerSubscription.planId));
-  const [billingCycle, setBillingCycle] = useState<'monthly' | 'yearly'>(ownerSubscription.billingCycle || 'monthly');
+  const [currentPlanId, setCurrentPlanId] = useState<string>(() => {
+    const exact = subscriptionPlans.find(p => p.id === ownerSubscription.planId);
+    if (exact) return exact.id;
+    const norm = (ownerSubscription.planName || '').toLowerCase();
+    const byName = subscriptionPlans.find(p => norm.includes(p.name.toLowerCase()));
+    return byName?.id || subscriptionPlans[1]?.id || subscriptionPlans[0]?.id || '';
+  });
   const [subStatus, setSubStatus] = useState<SubscriptionStatus>(
     ownerSubscription.state === 'expiring_soon' ? 'active' :
-    ownerSubscription.state === 'grace_period' ? 'past_due' :
-    ownerSubscription.state === 'expired_restricted' || ownerSubscription.state === 'trial_expired' ? 'expired' :
+    ownerSubscription.state === 'expired_restricted' || ownerSubscription.state === 'trial_expired' || ownerSubscription.state === 'grace_period' ? 'expired' :
     (ownerSubscription.state as SubscriptionStatus)
   );
   const [autoRenew, setAutoRenew] = useState(true);
+  const [scheduledDowngrade, setScheduledDowngrade] = useState<{
+    planId: string;
+    planName: string;
+    effectiveDate: string;
+  } | null>(() => {
+    try {
+      const raw = localStorage.getItem('billflow_scheduled_downgrade');
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  });
+
+  // Renewal reminder calculation (7d / 3d / 1d before expiry)
+  const remainingPaidDays = useMemo(
+    () => getRemainingTrialDays(ownerSubscription.expiryDate),
+    [ownerSubscription.expiryDate]
+  );
+  const renewalReminderTier = useMemo(
+    () => (subStatus === 'active' ? getTrialReminderTier(remainingPaidDays) : 'none'),
+    [subStatus, remainingPaidDays]
+  );
 
   // Modals
   const [showCheckoutModal, setShowCheckoutModal] = useState(false);
-  const [checkoutPlan, setCheckoutPlan] = useState<OwnerTier | null>(null);
+  const [checkoutPlan, setCheckoutPlan] = useState<SubscriptionPlan | null>(null);
   const [checkoutCycle, setCheckoutCycle] = useState<'monthly' | 'yearly'>('monthly');
   const [couponCode, setCouponCode] = useState('');
   const [appliedCoupon, setAppliedCoupon] = useState<{ code: string; discountPercent: number; discountAmount: number } | null>(null);
@@ -158,15 +99,13 @@ export const SubscriptionPage: React.FC = () => {
   const [cardCvv, setCardCvv] = useState('888');
   const [upiId, setUpiId] = useState('rajesh@okhdfcbank');
 
-  // Currently selected plan object (strictly from the 3 tiers)
-  const currentPlan = OWNER_TIERS.find(p => p.id === currentPlanId) || OWNER_TIERS[1];
+  // Currently active plan object from Super Admin configuration
+  const currentPlan = availablePlans.find(p => p.id === currentPlanId) || availablePlans[1] || availablePlans[0];
+  const currentPlanPrice = currentPlan ? getPlanPrice(currentPlan) : 0;
+  const currentPlanDuration = currentPlan ? getPlanDuration(currentPlan) : '—';
 
   // Calculate order summary for checkout
-  const basePrice = checkoutPlan
-    ? checkoutCycle === 'yearly'
-      ? checkoutPlan.priceYearly
-      : checkoutPlan.priceMonthly
-    : 0;
+  const basePrice = checkoutPlan ? getPlanPrice(checkoutPlan) : 0;
 
   const discountValue = appliedCoupon ? appliedCoupon.discountAmount : 0;
   const taxableAmount = Math.max(0, basePrice - discountValue);
@@ -217,9 +156,22 @@ export const SubscriptionPage: React.FC = () => {
     }
   };
 
-  const handleInitiateUpgrade = (plan: OwnerTier) => {
+  const handleInitiateUpgrade = (plan: SubscriptionPlan) => {
+    if (plan.status === 'inactive' || plan.status === 'archived') {
+      showToast('This plan is currently inactive and cannot be purchased.', 'error');
+      return;
+    }
+    const targetPrice = getPlanPrice(plan);
+    if (currentPlan && targetPrice < currentPlanPrice && subStatus === 'active') {
+      const effectiveDate = ownerSubscription.expiryDate || 'next renewal date';
+      const next = { planId: plan.id, planName: plan.name, effectiveDate };
+      setScheduledDowngrade(next);
+      localStorage.setItem('billflow_scheduled_downgrade', JSON.stringify(next));
+      showToast(`Downgrade to ${plan.name} scheduled for ${effectiveDate}. Current plan stays active until then.`, 'info');
+      return;
+    }
     setCheckoutPlan(plan);
-    setCheckoutCycle(billingCycle);
+    setCheckoutCycle(plan.durationMonths && plan.durationMonths >= 12 ? 'yearly' : 'monthly');
     setAppliedCoupon(null);
     setCouponCode('');
     setCouponError('');
@@ -242,8 +194,11 @@ export const SubscriptionPage: React.FC = () => {
 
       if (outcome === 'success') {
         setCurrentPlanId(checkoutPlan.id);
-        setBillingCycle(checkoutCycle);
         setSubStatus('active');
+        setScheduledDowngrade(null);
+        localStorage.removeItem('billflow_scheduled_downgrade');
+      } else if (outcome === 'failure') {
+        setSubStatus('past_due');
       }
 
       setPaymentResult({
@@ -287,7 +242,7 @@ export const SubscriptionPage: React.FC = () => {
               <StatusBadge status={subStatus} size="sm" />
 
               <span className="text-xs text-slate-300 font-medium">
-                Billing: <span className="capitalize font-bold text-white">{billingCycle}</span>
+                Duration: <span className="font-bold text-white">{currentPlanDuration}</span>
               </span>
               <span className="text-xs text-slate-300 font-medium">
                 Auto-Renewal: <span className="font-bold text-white">{autoRenew ? 'On' : 'Off'}</span>
@@ -299,8 +254,48 @@ export const SubscriptionPage: React.FC = () => {
             </h1>
 
             <p className="text-xs sm:text-sm text-slate-300 max-w-xl leading-relaxed">
-              Started: <span className="font-bold text-white">{ownerSubscription.startDate}</span> · Next Renewal: <span className="font-bold text-white">{ownerSubscription.expiryDate}</span> · Amount Paid: <span className="font-bold text-white">₹{(billingCycle === 'yearly' ? currentPlan.priceYearly : currentPlan.priceMonthly).toLocaleString('en-IN')}</span>
+              Started: <span className="font-bold text-white">{ownerSubscription.startDate}</span> · Expiry / Renewal: <span className="font-bold text-white">{ownerSubscription.expiryDate}</span> · Amount Paid: <span className="font-bold text-white">₹{currentPlanPrice.toLocaleString('en-IN')}</span>
             </p>
+            {(renewalReminderTier === '7d' || renewalReminderTier === '3d' || renewalReminderTier === '1d') && (
+              <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-amber-500/20 border border-amber-400/40 text-amber-200 text-xs font-semibold">
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  Renewal reminder: {remainingPaidDays} {remainingPaidDays === 1 ? 'day' : 'days'} left before expiry. Renew early to avoid interruption.
+                </span>
+              </div>
+            )}
+            {subStatus === 'past_due' && (
+              <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-rose-500/20 border border-rose-400/40 text-rose-200 text-xs font-semibold">
+                <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                <span>Last renewal payment failed (Past Due).</span>
+                <button
+                  type="button"
+                  onClick={() => currentPlan && handleInitiateUpgrade(currentPlan)}
+                  className="underline font-bold text-white cursor-pointer"
+                >
+                  Retry Payment
+                </button>
+              </div>
+            )}
+            {scheduledDowngrade && (
+              <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-indigo-500/20 border border-indigo-300/40 text-indigo-100 text-xs font-semibold">
+                <Clock className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  Scheduled downgrade to <strong>{scheduledDowngrade.planName}</strong> on {scheduledDowngrade.effectiveDate}.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setScheduledDowngrade(null);
+                    localStorage.removeItem('billflow_scheduled_downgrade');
+                    showToast('Scheduled downgrade cancelled.', 'info');
+                  }}
+                  className="underline font-bold text-white cursor-pointer"
+                >
+                  Cancel
+                </button>
+              </div>
+            )}
           </div>
 
           <div className="flex items-center gap-3 flex-wrap shrink-0">
@@ -374,12 +369,14 @@ export const SubscriptionPage: React.FC = () => {
           <div>
             <div className="flex items-center justify-between text-xs mb-1.5">
               <span className="text-slate-400">Staff Usage</span>
-              <span className="font-bold text-white">1 / {currentPlan.maxUsers} staff users</span>
+              <span className="font-bold text-white">
+                1 / {currentPlan?.maxUsers ? `${currentPlan.maxUsers} staff users` : 'Unlimited'}
+              </span>
             </div>
             <div className="w-full bg-white/10 h-2 rounded-full overflow-hidden">
               <div
                 className="bg-emerald-400 h-full rounded-full"
-                style={{ width: `${Math.min(100, Math.round((1 / currentPlan.maxUsers) * 100))}%` }}
+                style={{ width: currentPlan?.maxUsers ? `${Math.min(100, Math.round((1 / currentPlan.maxUsers) * 100))}%` : '10%' }}
               />
             </div>
           </div>
@@ -387,72 +384,39 @@ export const SubscriptionPage: React.FC = () => {
           <div>
             <div className="flex items-center justify-between text-xs mb-1.5">
               <span className="text-slate-400">Storage Usage</span>
-              <span className="font-bold text-white">0.4 GB / {currentPlan.storageGb} GB</span>
+              <span className="font-bold text-white">0.4 GB / Unlimited</span>
             </div>
             <div className="w-full bg-white/10 h-2 rounded-full overflow-hidden">
-              <div
-                className="bg-violet-400 h-full rounded-full"
-                style={{ width: `${Math.min(100, Math.round((0.4 / currentPlan.storageGb) * 100))}%` }}
-              />
+              <div className="bg-violet-400 h-full rounded-full" style={{ width: '10%' }} />
             </div>
           </div>
         </div>
       </div>
 
-      {/* Subscription Plans Comparison Section */}
+      {/* Subscription Plans Section (Synced with Super Admin → Subscription Plans) */}
       <div className="space-y-6">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <h2 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
-              Subscription Plans & Pricing
-            </h2>
-            <p className="text-xs sm:text-sm text-slate-500 mt-1">
-              Choose the tier that matches your store volume. Upgrade or downgrade anytime.
-            </p>
-          </div>
-
-          {/* Monthly / Yearly Toggle */}
-          <div className="inline-flex items-center p-1.5 bg-slate-100 rounded-2xl border border-slate-200 self-start sm:self-auto">
-            <button
-              type="button"
-              onClick={() => setBillingCycle('monthly')}
-              className={`px-4 py-2 text-xs font-bold rounded-xl transition-all cursor-pointer ${
-                billingCycle === 'monthly'
-                  ? 'bg-white text-slate-900 shadow-sm'
-                  : 'text-slate-500 hover:text-slate-900'
-              }`}
-            >
-              Monthly Billing
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setBillingCycle('yearly')}
-              className={`flex items-center gap-1.5 px-4 py-2 text-xs font-bold rounded-xl transition-all cursor-pointer ${
-                billingCycle === 'yearly'
-                  ? 'bg-white text-slate-900 shadow-sm'
-                  : 'text-slate-500 hover:text-slate-900'
-              }`}
-            >
-              <span>Yearly Billing</span>
-              <span className="bg-emerald-100 text-emerald-800 text-[10px] font-black px-1.5 py-0.5 rounded-full">
-                SAVE 20%
-              </span>
-            </button>
-          </div>
+        <div>
+          <h2 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
+            Subscription Plans &amp; Pricing
+          </h2>
+          <p className="text-xs sm:text-sm text-slate-500 mt-1">
+            Fixed-duration plans synchronized directly with BillFlow Cloud Platform configuration.
+          </p>
         </div>
 
         {/* Pricing Cards Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          {OWNER_TIERS.map(plan => {
-            const isCurrent = plan.id === currentPlanId;
-            const price = billingCycle === 'yearly' ? plan.priceYearly : plan.priceMonthly;
-            const periodLabel = billingCycle === 'yearly' ? '/year' : '/month';
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
+          {availablePlans.map(plan => {
+            const isCurrent = plan.id === currentPlan?.id;
+            const isInactive = plan.status === 'inactive' || plan.status === 'archived';
+            const price = getPlanPrice(plan);
+            const duration = getPlanDuration(plan);
+            const featuresList = plan.features && plan.features.length > 0 ? plan.features : DEFAULT_INCLUDED_FEATURES;
 
             return (
               <div
                 key={plan.id}
-                className={`relative rounded-3xl p-6 sm:p-7 flex flex-col justify-between transition-all duration-200 ${
+                className={`relative rounded-3xl p-5 flex flex-col justify-between transition-all duration-200 ${
                   isCurrent
                     ? 'bg-white border-2 border-primary-600 shadow-xl ring-4 ring-primary-50'
                     : plan.popular
@@ -460,14 +424,13 @@ export const SubscriptionPage: React.FC = () => {
                     : 'bg-white border border-slate-200 shadow-xs hover:border-slate-300'
                 }`}
               >
-                {/* Popular or Current Badge */}
                 {isCurrent && (
-                  <div className="absolute -top-3.5 left-1/2 -translate-x-1/2 bg-primary-600 text-white text-[11px] font-black uppercase tracking-wider px-3.5 py-0.5 rounded-full shadow-md">
-                    Current Active Plan
+                  <div className="absolute -top-3 left-1/2 -translate-x-1/2 bg-primary-600 text-white text-[10px] font-black uppercase tracking-wider px-3 py-0.5 rounded-full shadow-md whitespace-nowrap">
+                    Current Plan
                   </div>
                 )}
                 {!isCurrent && plan.popular && (
-                  <div className="absolute -top-3.5 left-1/2 -translate-x-1/2 bg-gradient-to-r from-indigo-600 to-purple-600 text-white text-[11px] font-black uppercase tracking-wider px-3.5 py-0.5 rounded-full shadow-md">
+                  <div className="absolute -top-3 left-1/2 -translate-x-1/2 bg-gradient-to-r from-indigo-600 to-purple-600 text-white text-[10px] font-black uppercase tracking-wider px-3 py-0.5 rounded-full shadow-md whitespace-nowrap">
                     Most Popular
                   </div>
                 )}
@@ -475,34 +438,34 @@ export const SubscriptionPage: React.FC = () => {
                 <div>
                   <div className="flex items-start justify-between gap-2">
                     <div>
-                      <h3 className="text-lg font-black text-slate-900">{plan.name}</h3>
-                      <p className="text-xs text-slate-500 mt-0.5 leading-snug">{plan.tag}</p>
+                      <h3 className="text-base font-black text-slate-900">{plan.name}</h3>
+                      <p className="text-[11px] font-semibold text-primary-600 mt-0.5">{duration}</p>
                     </div>
+                    <StatusBadge status={isInactive ? 'inactive' : 'active'} size="sm" withDot={false} />
                   </div>
+                  {plan.description && (
+                    <p className="text-[11px] text-slate-500 mt-2 leading-snug">{plan.description}</p>
+                  )}
 
-                  <div className="mt-5 pb-5 border-b border-slate-100">
+                  <div className="mt-4 pb-4 border-b border-slate-100">
                     <div className="flex items-baseline gap-1">
-                      <span className="text-3xl sm:text-4xl font-black text-slate-900">
+                      <span className="text-2xl font-black text-slate-900 font-mono">
                         ₹{price.toLocaleString('en-IN')}
                       </span>
-                      <span className="text-xs font-semibold text-slate-500">{periodLabel}</span>
                     </div>
-                    {billingCycle === 'yearly' && (
-                      <p className="text-[11px] text-emerald-600 font-bold mt-1">
-                        Billed annually (Equivalent to ₹{Math.round(price / 12)}/mo)
-                      </p>
-                    )}
+                    <p className="text-[10px] text-slate-400 font-medium mt-0.5">
+                      Total for {duration}
+                    </p>
                   </div>
 
-                  {/* Feature list */}
-                  <div className="py-5 space-y-3">
-                    <p className="text-xs font-bold text-slate-900 uppercase tracking-wider">
+                  <div className="py-4 space-y-2">
+                    <p className="text-[10px] font-bold text-slate-900 uppercase tracking-wider">
                       Included Features:
                     </p>
-                    <ul className="space-y-2.5 text-xs text-slate-600">
-                      {plan.features.map((feat, i) => (
-                        <li key={i} className="flex items-start gap-2.5">
-                          <Check className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                    <ul className="space-y-1.5 text-[11px] text-slate-600">
+                      {featuresList.map((feat, i) => (
+                        <li key={i} className="flex items-start gap-2">
+                          <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
                           <span>{feat}</span>
                         </li>
                       ))}
@@ -510,24 +473,26 @@ export const SubscriptionPage: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Plan Action CTA */}
-                <div className="pt-4 border-t border-slate-100">
+                <div className="pt-3 border-t border-slate-100">
                   {isCurrent ? (
-                    <div className="w-full py-2.5 px-4 rounded-xl bg-primary-50 text-primary-700 text-xs font-bold text-center border border-primary-200">
-                      Active on your account
+                    <div className="w-full py-2 px-3 rounded-xl bg-primary-50 text-primary-700 text-[11px] font-bold text-center border border-primary-200">
+                      Active Plan
+                    </div>
+                  ) : isInactive ? (
+                    <div className="w-full py-2 px-3 rounded-xl bg-slate-100 text-slate-400 text-[11px] font-bold text-center">
+                      Unavailable
                     </div>
                   ) : (
                     <button
                       type="button"
                       onClick={() => handleInitiateUpgrade(plan)}
-                      className={`w-full py-2.5 px-4 rounded-xl text-xs font-bold text-center transition-all cursor-pointer shadow-sm ${
+                      className={`w-full py-2 px-3 rounded-xl text-[11px] font-bold text-center transition-all cursor-pointer shadow-sm ${
                         plan.popular
                           ? 'bg-indigo-600 hover:bg-indigo-700 text-white shadow-indigo-600/20'
                           : 'bg-slate-900 hover:bg-slate-800 text-white'
                       }`}
                     >
-                      {plan.priceMonthly > currentPlan.priceMonthly ? 'Upgrade to ' : 'Downgrade to '}
-                      {plan.name}
+                      {price > currentPlanPrice ? 'Upgrade' : 'Downgrade'}
                     </button>
                   )}
                 </div>
@@ -537,41 +502,46 @@ export const SubscriptionPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Plan Feature Comparison Table */}
+      {/* Plan Comparison Table (All 5 Super Admin Plans) */}
       <div className="bg-white rounded-3xl border border-slate-100 shadow-sm overflow-hidden">
         <div className="px-6 py-5 border-b border-slate-100">
-          <h2 className="text-lg font-bold text-slate-900">Plan Feature Comparison</h2>
+          <h2 className="text-lg font-bold text-slate-900">Plan Comparison</h2>
           <p className="text-xs text-slate-500 mt-0.5">
-            Compare limits and features across Free Trial, Basic, Standard, and Premium tiers.
+            Compare duration, total price, included features, and status across all configured plans. The 14-day Free Trial is managed separately by Super Admin.
           </p>
         </div>
         <div className="overflow-x-auto">
           <table className="table-base text-xs">
             <thead>
               <tr>
-                <th>Feature</th>
-                <th>Free Trial (14 Days)</th>
-                <th>Basic</th>
-                <th>Standard</th>
-                <th>Premium</th>
+                <th>Plan Name</th>
+                <th>Subscription Duration</th>
+                <th className="text-right">Total Price (₹)</th>
+                <th>Included Features</th>
+                <th>Status</th>
               </tr>
             </thead>
             <tbody>
-              {[
-                ['Monthly Invoices', '14-Day Trial Limit', '100', 'Unlimited', 'Unlimited'],
-                ['Products', '500', '50', '5,000', 'Unlimited'],
-                ['Staff Users', '3', '1', '5', '50'],
-                ['Cloud Storage', '2 GB', '1 GB', '10 GB', '100 GB'],
-                ['GST Reports', 'Basic', 'Basic', 'Full GSTR-1 and GSTR-3B', 'Full reports and Audit Export'],
-                ['WhatsApp Invoice Sharing', 'Included', 'Not Included', 'Included', 'Included'],
-                ['Support', 'Email', 'Email', 'Chat and Email', 'Dedicated Support'],
-              ].map(([feat, trial, basic, std, prem]) => (
-                <tr key={feat}>
-                  <td className="font-bold text-slate-900">{feat}</td>
-                  <td className="text-slate-600">{trial}</td>
-                  <td className="text-slate-600">{basic}</td>
-                  <td className="font-semibold text-primary-700">{std}</td>
-                  <td className="font-semibold text-slate-900">{prem}</td>
+              {availablePlans.map(plan => (
+                <tr key={plan.id}>
+                  <td className="font-bold text-slate-900">
+                    {plan.name}
+                    {plan.popular && (
+                      <span className="ml-2 text-[10px] font-bold bg-indigo-50 text-indigo-700 px-1.5 py-0.5 rounded-full">
+                        Popular
+                      </span>
+                    )}
+                  </td>
+                  <td className="text-slate-700 font-medium">{getPlanDuration(plan)}</td>
+                  <td className="text-right font-mono font-bold text-slate-900">
+                    ₹{getPlanPrice(plan).toLocaleString('en-IN')}
+                  </td>
+                  <td className="text-slate-600 text-[11px]">
+                    {(plan.features && plan.features.length > 0 ? plan.features : DEFAULT_INCLUDED_FEATURES).join(' · ')}
+                  </td>
+                  <td>
+                    <StatusBadge status={plan.status === 'inactive' || plan.status === 'archived' ? 'inactive' : 'active'} size="sm" />
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -1138,7 +1108,7 @@ export const SubscriptionPage: React.FC = () => {
         onClose={() => setShowCancelModal(false)}
         onConfirm={handleConfirmCancel}
         title="Cancel Subscription?"
-        description="Are you sure you want to cancel your BillFlow subscription? Your store will retain full access until 15 November 2026, after which your account will transition to read-only mode."
+        description={`Are you sure you want to cancel your BillFlow subscription? Your store will retain access until ${ownerSubscription.expiryDate}, after which access will be restricted.`}
         confirmText="Confirm Cancellation"
         variant="danger"
       />
