@@ -1,19 +1,22 @@
 import type { OwnerSubscriptionState } from '../types';
 
 /**
- * DEVELOPMENT-ONLY MOCK DEMO ACCOUNTS
+ * DEVELOPMENT-ONLY DEMO LOGIN ACCOUNTS
  * ---------------------------------------------------------------------------
  * WARNING: Frontend mock authentication is NOT secure for production.
  * - Never ship real credentials in client-side code.
  * - Demo UI cards are automatically hidden when `import.meta.env.DEV` is false.
  * - Passwords are NEVER stored in localStorage or sessionStorage.
- * - Replace `src/services/mockAuthService.ts` with FastAPI REST calls later.
+ * - Replace `src/services/mockAuthService.ts` with FastAPI REST calls + DB seed
+ *   when connecting the backend.
  */
 
-export type DemoAccountRole = 'super_admin' | 'business_owner' | 'cashier';
+export type DemoAccountRole = 'admin' | 'owner';
 
 export interface DemoAccount {
   id: string;
+  userId: string;
+  tenantId: string;
   cardTitle: string;
   badgeLabel: string;
   email: string;
@@ -21,96 +24,176 @@ export interface DemoAccount {
   role: DemoAccountRole;
   displayName: string;
   businessName: string;
+  planId?: string;
+  planName?: string;
   subscriptionState: OwnerSubscriptionState;
   trialDaysRemaining?: number;
-  graceDaysRemaining?: number;
+  suspensionReason?: string;
   mfaCode?: string;
   redirectPath: string;
-  accent: 'purple' | 'primary' | 'amber' | 'rose' | 'orange' | 'emerald';
+  accent: 'purple' | 'indigo' | 'primary' | 'amber' | 'rose' | 'orange' | 'emerald' | 'slate';
 }
 
 export const DEMO_ACCOUNTS: DemoAccount[] = [
+  // ── Admin Role ────────────────────────────────────────────────────────────
   {
     id: 'demo-admin',
-    cardTitle: 'Platform Admin',
-    badgeLabel: 'Super Admin · MFA',
+    userId: 'USR-ADM-001',
+    tenantId: 'PLATFORM-ROOT',
+    cardTitle: 'Admin',
+    badgeLabel: 'Platform Admin',
     email: 'admin@billflow.demo',
     password: 'Admin@123',
-    role: 'super_admin',
+    role: 'admin',
     displayName: 'Aarav Mehta',
     businessName: 'BillFlow Cloud',
     subscriptionState: 'active',
-    mfaCode: '123456',
     redirectPath: '/admin/dashboard',
     accent: 'purple',
   },
+
+  // ── 8 Separate Owner Demo Accounts ────────────────────────────────────────
   {
-    id: 'demo-owner',
-    cardTitle: 'Store Owner',
-    badgeLabel: 'Active Paid',
-    email: 'owner@billflow.demo',
-    password: 'Owner@123',
-    role: 'business_owner',
-    displayName: 'Rajesh Kumar',
-    businessName: 'Kumar Enterprises',
-    subscriptionState: 'active',
+    id: 'demo-owner-trial-14',
+    userId: 'USR-OWN-001',
+    tenantId: 'TENANT-TRIAL14',
+    cardTitle: 'Owner Trial 14',
+    badgeLabel: 'Free Trial · 14 Days Left',
+    email: 'owner.trial14@billflow.demo',
+    password: 'Trial14@123',
+    role: 'owner',
+    displayName: 'Arjun Singhania',
+    businessName: 'Singhania Fresh Mart',
+    planId: 'plan-trial',
+    planName: '14-Day Free Trial',
+    subscriptionState: 'trial',
+    trialDaysRemaining: 14,
     redirectPath: '/business/dashboard',
     accent: 'primary',
   },
   {
-    id: 'demo-trial',
-    cardTitle: 'Trial Account',
-    badgeLabel: 'Trial Active (14d)',
-    email: 'trial@billflow.demo',
-    password: 'Trial@123',
-    role: 'business_owner',
-    displayName: 'Arjun Singhania',
-    businessName: 'Trial Enterprises',
+    id: 'demo-owner-trial-7',
+    userId: 'USR-OWN-002',
+    tenantId: 'TENANT-TRIAL7',
+    cardTitle: 'Owner Trial 7',
+    badgeLabel: 'Free Trial · 7 Days Left',
+    email: 'owner.trial7@billflow.demo',
+    password: 'Trial7@123',
+    role: 'owner',
+    displayName: 'Meera Nair',
+    businessName: 'Nair Home Needs',
+    planId: 'plan-trial',
+    planName: '14-Day Free Trial',
     subscriptionState: 'trial',
-    trialDaysRemaining: 14,
+    trialDaysRemaining: 7,
     redirectPath: '/business/dashboard',
     accent: 'amber',
   },
   {
-    id: 'demo-expired',
-    cardTitle: 'Expired Account',
+    id: 'demo-owner-trial-3',
+    userId: 'USR-OWN-003',
+    tenantId: 'TENANT-TRIAL3',
+    cardTitle: 'Owner Trial 3',
+    badgeLabel: 'Free Trial · 3 Days Left',
+    email: 'owner.trial3@billflow.demo',
+    password: 'Trial3@123',
+    role: 'owner',
+    displayName: 'Karan Malhotra',
+    businessName: 'Malhotra Electronics',
+    planId: 'plan-trial',
+    planName: '14-Day Free Trial',
+    subscriptionState: 'trial',
+    trialDaysRemaining: 3,
+    redirectPath: '/business/dashboard',
+    accent: 'orange',
+  },
+  {
+    id: 'demo-owner-trial-1',
+    userId: 'USR-OWN-004',
+    tenantId: 'TENANT-TRIAL1',
+    cardTitle: 'Owner Trial 1',
+    badgeLabel: 'Free Trial · 1 Day Left',
+    email: 'owner.trial1@billflow.demo',
+    password: 'Trial1@123',
+    role: 'owner',
+    displayName: 'Priya Iyer',
+    businessName: 'Iyer Pharma Care',
+    planId: 'plan-trial',
+    planName: '14-Day Free Trial',
+    subscriptionState: 'trial',
+    trialDaysRemaining: 1,
+    redirectPath: '/business/dashboard',
+    accent: 'rose',
+  },
+  {
+    id: 'demo-owner-trial-expired',
+    userId: 'USR-OWN-005',
+    tenantId: 'TENANT-TRIALEXP',
+    cardTitle: 'Owner Trial Expired',
     badgeLabel: 'Trial Expired',
-    email: 'expired@billflow.demo',
-    password: 'Expired@123',
-    role: 'business_owner',
+    email: 'owner.trialexp@billflow.demo',
+    password: 'TrialExp@123',
+    role: 'owner',
     displayName: 'Deepak Sharma',
-    businessName: 'Demo Expired Store',
+    businessName: 'Sharma General Store',
+    planId: 'plan-trial',
+    planName: '14-Day Free Trial',
     subscriptionState: 'trial_expired',
     trialDaysRemaining: 0,
     redirectPath: '/subscription/required',
     accent: 'rose',
   },
   {
-    id: 'demo-grace',
-    cardTitle: 'Grace Period',
-    badgeLabel: 'Grace Period (4d)',
-    email: 'grace@billflow.demo',
-    password: 'Grace@123',
-    role: 'business_owner',
-    displayName: 'Sneha Deshmukh',
-    businessName: 'Grace Enterprises',
-    subscriptionState: 'grace_period',
-    graceDaysRemaining: 4,
-    redirectPath: '/business/dashboard',
-    accent: 'orange',
-  },
-  {
-    id: 'demo-cashier',
-    cardTitle: 'Cashier Account',
-    badgeLabel: 'Cashier Role',
-    email: 'cashier@billflow.demo',
-    password: 'Cashier@123',
-    role: 'cashier',
-    displayName: 'Anjali Verma',
+    id: 'demo-owner-active',
+    userId: 'USR-OWN-006',
+    tenantId: 'TENANT-ACTIVE',
+    cardTitle: 'Owner Active',
+    badgeLabel: 'Paid · Standard (Active)',
+    email: 'owner.active@billflow.demo',
+    password: 'Active@123',
+    role: 'owner',
+    displayName: 'Rajesh Kumar',
     businessName: 'Kumar Enterprises',
+    planId: 'standard_3m',
+    planName: 'Standard',
     subscriptionState: 'active',
     redirectPath: '/business/dashboard',
     accent: 'emerald',
+  },
+  {
+    id: 'demo-owner-paid-expired',
+    userId: 'USR-OWN-007',
+    tenantId: 'TENANT-PAIDEXP',
+    cardTitle: 'Owner Paid Expired',
+    badgeLabel: 'Paid · Basic (Expired)',
+    email: 'owner.paidexp@billflow.demo',
+    password: 'PaidExp@123',
+    role: 'owner',
+    displayName: 'Sneha Deshmukh',
+    businessName: 'Deshmukh Textiles',
+    planId: 'basic_1m',
+    planName: 'Basic',
+    subscriptionState: 'expired_restricted',
+    redirectPath: '/subscription/required',
+    accent: 'slate',
+  },
+  {
+    id: 'demo-owner-suspended',
+    userId: 'USR-OWN-008',
+    tenantId: 'TENANT-SUSP',
+    cardTitle: 'Owner Suspended',
+    badgeLabel: 'Account Suspended',
+    email: 'owner.suspended@billflow.demo',
+    password: 'Suspend@123',
+    role: 'owner',
+    displayName: 'Vikram Joshi',
+    businessName: 'Joshi Hardware Mart',
+    planId: 'basic_1m',
+    planName: 'Basic',
+    subscriptionState: 'suspended',
+    suspensionReason: 'Demo suspension',
+    redirectPath: '/subscription/suspended',
+    accent: 'rose',
   },
 ];
 

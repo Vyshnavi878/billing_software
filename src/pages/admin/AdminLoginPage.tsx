@@ -3,10 +3,12 @@ import { useNavigate, Link } from 'react-router-dom';
 import { ShieldCheck, Mail, ArrowRight, ArrowLeft, AlertCircle } from 'lucide-react';
 import { AuthSplitLayout, PasswordInput, AuthAlert } from '../../components/auth';
 import { Button } from '../../components/ui';
+import { useApp } from '../../context/AppContext';
 import { authenticateUser } from '../../services/mockAuthService';
 
 export const AdminLoginPage: React.FC = () => {
   const navigate = useNavigate();
+  const { completeDemoLogin } = useApp();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -27,17 +29,13 @@ export const AdminLoginPage: React.FC = () => {
     setLoading(true);
     try {
       const result = await authenticateUser(normalizedEmail, password);
-      if (!result.success || !result.account || result.account.role !== 'super_admin') {
+      if (!result.success || !result.account || result.account.role !== 'admin') {
         setError(result.error || 'Invalid administrator credentials. Please verify and try again.');
         return;
       }
 
-      // Store only non-sensitive metadata (NEVER passwords)
-      sessionStorage.setItem(
-        'billing_pending_admin_mfa',
-        JSON.stringify({ email: result.account.email, role: result.account.role })
-      );
-      navigate('/admin/mfa', { replace: true });
+      completeDemoLogin(result.account);
+      navigate('/admin/dashboard', { replace: true });
     } finally {
       setLoading(false);
     }
@@ -50,9 +48,9 @@ export const AdminLoginPage: React.FC = () => {
           <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
           <span>Platform Administration</span>
         </div>
-        <h1 className="text-3xl font-black text-slate-900 tracking-tight">Super Admin Sign In</h1>
+        <h1 className="text-3xl font-black text-slate-900 tracking-tight">Admin Sign In</h1>
         <p className="mt-1.5 text-sm text-slate-500">
-          Authorized personnel only. MFA verification is required next.
+          Authorized platform administrators only.
         </p>
       </div>
 

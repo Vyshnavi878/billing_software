@@ -36,9 +36,6 @@ export async function authenticateUser(
     if (password !== matched.password) {
       return { success: false, error: 'Invalid credentials. Please check your password and try again.' };
     }
-    if (matched.role === 'super_admin') {
-      return { success: true, account: matched, requiresMfa: true };
-    }
     return { success: true, account: matched, requiresMfa: false };
   }
 
@@ -62,7 +59,7 @@ export async function verifyAdminMfa(
 
   const account =
     findDemoAccountByEmail(email) ||
-    DEMO_ACCOUNTS.find(acc => acc.role === 'super_admin');
+    DEMO_ACCOUNTS.find(acc => acc.role === 'admin');
 
   if (!account) {
     return { success: false, error: 'Administrator session expired. Please sign in again.' };

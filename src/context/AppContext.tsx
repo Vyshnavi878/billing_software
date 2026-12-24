@@ -521,11 +521,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const trialExpiryStr = trialExpiry.toISOString().split('T')[0];
 
     const newSub: OwnerSubscriptionDetails = {
-      planId: 'plan-growth',
-      planName: 'Growth Plan (14-Day Free Trial)',
+      planId: 'plan-trial',
+      planName: '14-Day Free Trial',
       state: 'trial',
       billingCycle: 'monthly',
-      amount: 2499,
+      amount: 0,
       startDate: todayStr,
       expiryDate: trialExpiryStr,
       trialStartDate: todayStr,
@@ -1466,7 +1466,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const now = new Date();
     const todayStr = now.toISOString().split('T')[0];
 
-    if (account.role === 'super_admin') {
+    if (account.role === 'admin') {
       localStorage.setItem('billing_admin_auth', 'true');
       localStorage.setItem('billing_auth', 'false');
       localStorage.setItem('billing_active_role', 'platform_admin');
@@ -1479,7 +1479,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return;
     }
 
-    const subRole: 'owner' | 'cashier' = account.role === 'cashier' ? 'cashier' : 'owner';
+    const subRole: 'owner' = 'owner';
     localStorage.setItem('billing_auth', 'true');
     localStorage.setItem('billing_admin_auth', 'false');
     localStorage.setItem('billing_active_role', 'business_owner');
@@ -1490,48 +1490,78 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setStaffSubRole(subRole);
     setMobileMenuOpen(false);
 
-    // Sync active owner/cashier identity and business name (never persists passwords)
+    // Sync unique owner identity and business tenant (never persists passwords)
     setOwner(prev => ({
       ...prev,
       name: account.displayName,
       email: account.email,
-      role: account.role === 'cashier' ? 'Cashier' : 'Store Owner',
+      role: 'Store Owner',
     }));
     setStore(prev => ({
       ...prev,
       name: account.businessName,
     }));
+
+    const mappedTenantStatus: TenantStatus =
+      account.subscriptionState === 'suspended'
+        ? 'suspended'
+        : account.subscriptionState === 'trial_expired' || account.subscriptionState === 'expired_restricted'
+        ? 'expired'
+        : account.subscriptionState === 'trial'
+        ? 'trial'
+        : 'active';
+
     setCurrentTenantState(prev => ({
       ...prev,
+      id: account.tenantId,
       name: account.businessName,
       ownerName: account.displayName,
       ownerEmail: account.email,
-      status: account.subscriptionState === 'trial_expired' ? 'expired' : account.subscriptionState === 'grace_period' ? 'past_due' : account.subscriptionState === 'trial' ? 'trial' : 'active',
+      status: mappedTenantStatus,
     }));
 
-    // Sync subscription lifecycle state for this demo account
+    // Sync unique subscription lifecycle record for this demo account
+    const isTrial = account.subscriptionState === 'trial' || account.subscriptionState === 'trial_expired';
     const days = account.trialDaysRemaining ?? (account.subscriptionState === 'trial' ? 14 : 0);
+    const trialStartStr =
+      account.subscriptionState === 'trial'
+        ? new Date(now.getTime() - (14 - days) * 86400000).toISOString().split('T')[0]
+        : account.subscriptionState === 'trial_expired'
+        ? new Date(now.getTime() - 16 * 86400000).toISOString().split('T')[0]
+        : todayStr;
     const expiryDate =
       account.subscriptionState === 'trial'
         ? new Date(now.getTime() + days * 86400000).toISOString().split('T')[0]
         : account.subscriptionState === 'trial_expired'
         ? new Date(now.getTime() - 2 * 86400000).toISOString().split('T')[0]
-        : account.subscriptionState === 'grace_period'
-        ? new Date(now.getTime() - 2 * 86400000).toISOString().split('T')[0]
-        : new Date(now.getTime() + 30 * 86400000).toISOString().split('T')[0];
+        : account.subscriptionState === 'expired_restricted'
+        ? new Date(now.getTime() - 3 * 86400000).toISOString().split('T')[0]
+        : account.subscriptionState === 'suspended'
+        ? new Date(now.getTime() + 18 * 86400000).toISOString().split('T')[0]
+        : new Date(now.getTime() + 90 * 86400000).toISOString().split('T')[0];
+
+    const planAmount =
+      account.planId === 'standard_3m'
+        ? 2799
+        : account.planId === 'basic_1m'
+        ? 999
+        : 0;
 
     const nextSub: OwnerSubscriptionDetails = {
       ...ownerSubscription,
       state: account.subscriptionState,
+      planId: account.planId || ownerSubscription.planId,
+      planName: account.planName || ownerSubscription.planName,
+      amount: planAmount,
       expiryDate,
-      trialStartDate: todayStr,
+      trialStartDate: trialStartStr,
       trialExpiryDate: expiryDate,
       trialDaysRemaining: days,
-      isTrial: account.subscriptionState === 'trial' || account.subscriptionState === 'trial_expired',
-      hasPaidSubscription: account.subscriptionState === 'active' || account.subscriptionState === 'grace_period',
-      gracePeriodDaysRemaining: account.graceDaysRemaining ?? 4,
+      isTrial,
+      hasPaidSubscription: !isTrial,
       paidThroughDate: expiryDate,
-      readOnlyAllowed: true,
+      suspensionReason: account.suspensionReason,
+      readOnlyAllowed: account.subscriptionState === 'active' || account.subscriptionState === 'trial',
     };
     setOwnerSubscription(nextSub);
     localStorage.setItem('billing_mock_sub_state', account.subscriptionState);

@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import {
   Mail, ArrowRight, AlertCircle, Sparkles, ShieldCheck, Store,
-  Clock, AlertTriangle, UserCheck,
+  Clock, AlertTriangle, ShieldAlert, Copy, Check, LogIn,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { AuthSplitLayout, PasswordInput, AuthAlert } from '../components/auth';
@@ -12,18 +12,20 @@ import { authenticateUser } from '../services/mockAuthService';
 
 const accentStyles: Record<DemoAccount['accent'], { active: string; text: string; badge: string }> = {
   purple: { active: 'bg-purple-50 border-purple-300 ring-2 ring-purple-100', text: 'text-purple-700', badge: 'text-purple-600' },
+  indigo: { active: 'bg-indigo-50 border-indigo-300 ring-2 ring-indigo-100', text: 'text-indigo-700', badge: 'text-indigo-600' },
   primary: { active: 'bg-primary-50 border-primary-300 ring-2 ring-primary-100', text: 'text-primary-700', badge: 'text-primary-600' },
   amber: { active: 'bg-amber-50 border-amber-300 ring-2 ring-amber-100', text: 'text-amber-700', badge: 'text-amber-600' },
   rose: { active: 'bg-rose-50 border-rose-300 ring-2 ring-rose-100', text: 'text-rose-700', badge: 'text-rose-600' },
   orange: { active: 'bg-orange-50 border-orange-300 ring-2 ring-orange-100', text: 'text-orange-700', badge: 'text-orange-600' },
   emerald: { active: 'bg-emerald-50 border-emerald-300 ring-2 ring-emerald-100', text: 'text-emerald-700', badge: 'text-emerald-600' },
+  slate: { active: 'bg-slate-100 border-slate-400 ring-2 ring-slate-200', text: 'text-slate-700', badge: 'text-slate-500' },
 };
 
 const getCardIcon = (role: DemoAccount['role'], state: DemoAccount['subscriptionState']) => {
-  if (role === 'super_admin') return ShieldCheck;
-  if (role === 'cashier') return UserCheck;
+  if (role === 'admin') return ShieldCheck;
+  if (state === 'suspended') return ShieldAlert;
   if (state === 'trial') return Clock;
-  if (state === 'trial_expired' || state === 'grace_period') return AlertTriangle;
+  if (state === 'trial_expired' || state === 'expired_restricted') return AlertTriangle;
   return Store;
 };
 
@@ -32,17 +34,49 @@ const LoginPage: React.FC = () => {
   const [password, setPassword] = useState('');
   const [rememberMe, setRememberMe] = useState(false);
   const [selectedDemo, setSelectedDemo] = useState<DemoAccount | null>(null);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [errors, setErrors] = useState<{ email?: string; password?: string; general?: string }>({});
 
-  const { completeDemoLogin } = useApp();
+  const { completeDemoLogin, showToast } = useApp();
   const navigate = useNavigate();
 
-  const handleAutofill = (acc: DemoAccount) => {
+  const handleCopy = async (text: string, key: string, label: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedKey(key);
+      showToast(`${label} copied`, 'info');
+      setTimeout(() => setCopiedKey(prev => (prev === key ? null : prev)), 1500);
+    } catch {
+      showToast('Clipboard copy failed', 'warning');
+    }
+  };
+
+  const handleDemoQuickLogin = async (acc: DemoAccount) => {
     setEmail(acc.email);
     setPassword(acc.password);
     setSelectedDemo(acc);
     setErrors({});
+    setLoading(true);
+    try {
+      const result = await authenticateUser(acc.email, acc.password);
+      if (!result.success || !result.account) {
+        setErrors({ general: result.error || 'Demo login failed.' });
+        return;
+      }
+      if (result.requiresMfa) {
+        sessionStorage.setItem(
+          'billing_pending_admin_mfa',
+          JSON.stringify({ email: result.account.email, role: result.account.role })
+        );
+        navigate('/admin/mfa', { replace: true });
+        return;
+      }
+      completeDemoLogin(result.account);
+      navigate(result.account.redirectPath, { replace: true });
+    } finally {
+      setLoading(false);
+    }
   };
 
   const validate = () => {
@@ -221,48 +255,84 @@ const LoginPage: React.FC = () => {
           <div className="flex items-center justify-between gap-2">
             <span className="text-[11px] font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
               <Sparkles className="w-3.5 h-3.5 text-primary-600" aria-hidden="true" />
-              Demo Credentials (Dev Only)
+              Demo Login Accounts (Dev Only)
             </span>
-            <span className="text-[10px] text-slate-400 font-medium">Click to autofill</span>
+            <span className="text-[10px] text-slate-400 font-medium">{DEMO_ACCOUNTS.length} accounts</span>
           </div>
 
-          {selectedDemo && (
-            <div className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-[11px] text-slate-600 flex items-center justify-between gap-2">
-              <span>
-                Selected role: <strong className="text-slate-900">{selectedDemo.cardTitle}</strong> ({selectedDemo.badgeLabel})
-              </span>
-              {selectedDemo.mfaCode && (
-                <span className="font-mono text-purple-700 font-bold">MFA: {selectedDemo.mfaCode}</span>
-              )}
-            </div>
-          )}
-
-          <div className="grid grid-cols-2 gap-2">
+          <div className="space-y-2 max-h-72 overflow-y-auto pr-1 scrollbar-thin">
             {DEMO_ACCOUNTS.map(acc => {
               const Icon = getCardIcon(acc.role, acc.subscriptionState);
               const style = accentStyles[acc.accent];
               const isSelected = email.trim().toLowerCase() === acc.email.toLowerCase();
 
               return (
-                <button
+                <div
                   key={acc.id}
-                  type="button"
-                  onClick={() => handleAutofill(acc)}
-                  className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                  className={`p-2.5 rounded-xl border transition-all ${
                     isSelected
                       ? `${style.active} shadow-sm`
                       : 'bg-white border-slate-200 hover:border-slate-300'
                   }`}
                 >
-                  <div className={`flex items-center gap-1.5 font-bold text-xs truncate ${style.text}`}>
-                    <Icon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                    <span className="truncate">{acc.cardTitle}</span>
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className={`flex items-center gap-1.5 font-bold text-xs ${style.text}`}>
+                        <Icon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        <span className="truncate">{acc.cardTitle}</span>
+                        <span className={`text-[9px] font-semibold px-1.5 py-0.5 rounded-full bg-slate-100 ${style.badge} shrink-0`}>
+                          {acc.badgeLabel}
+                        </span>
+                      </div>
+                      <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[10px] font-mono text-slate-500">
+                        <span className="truncate">{acc.email}</span>
+                        <span className="text-slate-400">pw: <strong className="text-slate-600">{acc.password}</strong></span>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={loading}
+                      onClick={() => handleDemoQuickLogin(acc)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-primary-600 hover:bg-primary-700 disabled:opacity-50 text-white text-[10px] font-bold shrink-0 cursor-pointer transition-colors"
+                    >
+                      <LogIn className="w-3 h-3" aria-hidden="true" />
+                      <span>Login</span>
+                    </button>
                   </div>
-                  <p className="text-[10px] text-slate-500 mt-0.5 truncate font-mono">{acc.email}</p>
-                  <span className={`text-[9px] font-semibold block mt-0.5 truncate ${style.badge}`}>
-                    {acc.badgeLabel}
-                  </span>
-                </button>
+
+                  <div className="mt-2 pt-1.5 border-t border-slate-100 flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => handleCopy(acc.email, `${acc.id}-email`, 'Email')}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[10px] font-semibold text-slate-600 cursor-pointer"
+                    >
+                      {copiedKey === `${acc.id}-email` ? (
+                        <Check className="w-3 h-3 text-emerald-600" />
+                      ) : (
+                        <Copy className="w-3 h-3" />
+                      )}
+                      <span>Copy Email</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleCopy(acc.password, `${acc.id}-pw`, 'Password')}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[10px] font-semibold text-slate-600 cursor-pointer"
+                    >
+                      {copiedKey === `${acc.id}-pw` ? (
+                        <Check className="w-3 h-3 text-emerald-600" />
+                      ) : (
+                        <Copy className="w-3 h-3" />
+                      )}
+                      <span>Copy Password</span>
+                    </button>
+                    {acc.mfaCode && (
+                      <span className="ml-auto text-[10px] font-mono font-bold text-purple-700">
+                        MFA: {acc.mfaCode}
+                      </span>
+                    )}
+                  </div>
+                </div>
               );
             })}
           </div>

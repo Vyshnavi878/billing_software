@@ -1,11 +1,21 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import {
   Zap, ArrowLeft, Mail, Phone, Clock, Send,
   CheckCircle2, AlertCircle, Headphones, User,
-  FileText, ShieldCheck, HelpCircle, Sparkles,
+  FileText, ShieldCheck, HelpCircle, MessageSquare,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import {
+  DEFAULT_SUPPORT_CONTACT,
+  SUPPORT_CATEGORIES,
+  loadPersistedSupportTickets,
+  savePersistedSupportTickets,
+  generateUniqueTicketNumber,
+  type PersistedSupportTicket,
+} from '../utils/supportTickets';
+import { mockSupportTickets } from '../data/adminDashboardData';
+import { formatBusinessId } from '../utils/businessId';
 
 interface SupportFormState {
   name: string;
@@ -23,24 +33,43 @@ interface FormErrors {
   message?: string;
 }
 
-const CATEGORIES = [
-  { value: '', label: 'Select an issue category...' },
-  { value: 'account', label: 'Account Access & Login Issues' },
-  { value: 'billing', label: 'Billing & Invoice Generation' },
-  { value: 'subscription', label: 'Subscription, Plans & Upgrades' },
-  { value: 'gst', label: 'GST Reports & Tax Calculations' },
-  { value: 'inventory', label: 'Inventory & Stock Management' },
-  { value: 'technical', label: 'Technical Glitch / Bug Report' },
-  { value: 'other', label: 'General Inquiry / Other' },
-];
+const getStatusPillClass = (statusLabel: string) => {
+  switch (statusLabel) {
+    case 'Open':
+      return 'bg-blue-50 text-blue-700 border-blue-200';
+    case 'In Progress':
+      return 'bg-amber-50 text-amber-700 border-amber-200';
+    case 'Waiting for Customer':
+      return 'bg-purple-50 text-purple-700 border-purple-200';
+    case 'Resolved':
+      return 'bg-emerald-50 text-emerald-700 border-emerald-200';
+    case 'Closed':
+      return 'bg-slate-100 text-slate-600 border-slate-200';
+    default:
+      return 'bg-slate-100 text-slate-600 border-slate-200';
+  }
+};
 
 export const ContactSupportPage: React.FC = () => {
   const navigate = useNavigate();
-  const { showToast } = useApp();
+  const { showToast, isAuthenticated, owner, currentTenant, adminSettings } = useApp();
+
+  // Configurable support contact settings (falls back to platform defaults)
+  const supportContact = useMemo(
+    () => ({
+      email: adminSettings?.supportEmail || DEFAULT_SUPPORT_CONTACT.email,
+      phone: adminSettings?.contactPhone || DEFAULT_SUPPORT_CONTACT.phone,
+      operatingDays: DEFAULT_SUPPORT_CONTACT.operatingDays,
+      operatingHours: DEFAULT_SUPPORT_CONTACT.operatingHours,
+      responseSla: DEFAULT_SUPPORT_CONTACT.responseSla,
+      regionNote: DEFAULT_SUPPORT_CONTACT.regionNote,
+    }),
+    [adminSettings]
+  );
 
   const [formData, setFormData] = useState<SupportFormState>({
-    name: '',
-    email: '',
+    name: isAuthenticated ? owner.name : '',
+    email: isAuthenticated ? owner.email : '',
     category: '',
     subject: '',
     message: '',
@@ -48,11 +77,24 @@ export const ContactSupportPage: React.FC = () => {
 
   const [errors, setErrors] = useState<FormErrors>({});
   const [loading, setLoading] = useState(false);
+  const [persistedTickets, setPersistedTickets] = useState<PersistedSupportTicket[]>(() =>
+    loadPersistedSupportTickets()
+  );
   const [submittedData, setSubmittedData] = useState<{
     ticketId: string;
     submittedAt: string;
+    status: string;
     details: SupportFormState;
   } | null>(null);
+
+  // Tenant-isolated support tickets visible to the logged-in Owner only
+  const myTickets = useMemo(() => {
+    if (!isAuthenticated || !currentTenant?.id) return [];
+    const currentBusId = formatBusinessId(currentTenant.id);
+    return persistedTickets.filter(
+      t => t.businessId === currentTenant.id || t.businessId === currentBusId
+    );
+  }, [isAuthenticated, currentTenant, persistedTickets]);
 
   const validate = (): boolean => {
     const newErrors: FormErrors = {};
@@ -64,7 +106,7 @@ export const ContactSupportPage: React.FC = () => {
     }
 
     if (!formData.email.trim()) {
-      newErrors.email = 'Email address is required';
+      newErrors.email = 'Work email address is required';
     } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email.trim())) {
       newErrors.email = 'Please enter a valid email address';
     }
@@ -80,7 +122,7 @@ export const ContactSupportPage: React.FC = () => {
     }
 
     if (!formData.message.trim()) {
-      newErrors.message = 'Please describe your inquiry or problem';
+      newErrors.message = 'Please describe your inquiry or issue';
     } else if (formData.message.trim().length < 10) {
       newErrors.message = 'Message must be at least 10 characters';
     }
@@ -93,31 +135,82 @@ export const ContactSupportPage: React.FC = () => {
     e.preventDefault();
 
     if (!validate()) {
-      showToast('Please fix the errors in the form', 'error');
+      showToast('Please fix the highlighted errors before submitting', 'error');
       return;
     }
 
     setLoading(true);
 
-    // Simulate form submission for frontend demonstration
     setTimeout(() => {
-      const ticketId = 'TKT-' + Math.floor(100000 + Math.random() * 900000);
-      const submittedAt = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + ', Today';
+      const existing = [...persistedTickets, ...mockSupportTickets];
+      const ticketNumber = generateUniqueTicketNumber(existing);
+      const now = new Date();
+      const createdAt = now.toLocaleString('en-IN', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: true,
+      });
+
+      const mapToAdminCategory = (
+        selected: string
+      ): 'Billing' | 'GST / Tax' | 'Subscription' | 'Technical' | 'Account' | 'General' => {
+        if (selected === 'Login & Account Issues') return 'Account';
+        if (selected === 'Subscription & Billing') return 'Subscription';
+        if (selected === 'Payment Issues') return 'Billing';
+        if (selected === 'GST & Invoice Issues') return 'GST / Tax';
+        if (selected === 'Technical Issues' || selected === 'Inventory Issues') return 'Technical';
+        return 'General';
+      };
+
+      const newTicket: PersistedSupportTicket = {
+        id: `sup-live-${Date.now()}`,
+        ticketNumber,
+        businessId: isAuthenticated && currentTenant?.id ? formatBusinessId(currentTenant.id) : 'PUBLIC',
+        businessName: isAuthenticated && currentTenant?.name ? currentTenant.name : formData.name.trim(),
+        ownerName: formData.name.trim(),
+        subject: formData.subject.trim(),
+        category: mapToAdminCategory(formData.category),
+        priority: 'medium',
+        status: 'pending',
+        statusLabel: 'Open',
+        createdAt,
+        updatedAt: createdAt,
+        requesterName: formData.name.trim(),
+        requesterEmail: formData.email.trim().toLowerCase(),
+        isPublicSubmission: !isAuthenticated,
+        messages: [
+          {
+            id: `msg-${Date.now()}`,
+            sender: formData.name.trim(),
+            role: 'merchant',
+            text: `[Category: ${formData.category}]\n\n${formData.message.trim()}`,
+            timestamp: createdAt,
+          },
+        ],
+      };
+
+      const nextList = [newTicket, ...persistedTickets];
+      savePersistedSupportTickets(nextList);
+      setPersistedTickets(nextList);
 
       setSubmittedData({
-        ticketId,
-        submittedAt,
+        ticketId: ticketNumber,
+        submittedAt: createdAt,
+        status: 'Open',
         details: { ...formData },
       });
       setLoading(false);
-      showToast('Support request demo submitted successfully!', 'success');
-    }, 700);
+      showToast(`Support ticket ${ticketNumber} created`, 'success');
+    }, 500);
   };
 
   const handleReset = () => {
     setFormData({
-      name: '',
-      email: '',
+      name: isAuthenticated ? owner.name : '',
+      email: isAuthenticated ? owner.email : '',
       category: '',
       subject: '',
       message: '',
@@ -125,6 +218,9 @@ export const ContactSupportPage: React.FC = () => {
     setErrors({});
     setSubmittedData(null);
   };
+
+  const backPath = isAuthenticated ? '/' : '/login';
+  const backLabel = isAuthenticated ? 'Back to Dashboard' : 'Back to Login';
 
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col justify-between relative overflow-hidden py-8 px-4 sm:px-6 lg:px-8">
@@ -134,15 +230,15 @@ export const ContactSupportPage: React.FC = () => {
         <div className="absolute -bottom-24 -right-24 w-80 h-80 bg-indigo-600/10 rounded-full blur-3xl" />
       </div>
 
-      <div className="max-w-5xl w-full mx-auto relative z-10 my-auto">
+      <div className="max-w-5xl w-full mx-auto relative z-10 my-auto space-y-8">
         {/* Top Header Bar */}
-        <div className="flex items-center justify-between mb-6">
+        <div className="flex items-center justify-between">
           <Link
-            to="/login"
+            to={backPath}
             className="inline-flex items-center gap-2 text-xs font-bold text-slate-600 hover:text-primary-600 transition-colors bg-white px-3.5 py-2 rounded-xl border border-slate-200/80 shadow-xs"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
-            <span>Back to Login</span>
+            <span>{backLabel}</span>
           </Link>
 
           <div className="flex items-center gap-2">
@@ -157,7 +253,7 @@ export const ContactSupportPage: React.FC = () => {
 
         {/* Main Content Layout */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-          {/* Left Column: Context, Information & Contact Channels */}
+          {/* Left Column: Context, Information & Configurable Contact Channels */}
           <div className="lg:col-span-5 space-y-6">
             <div className="bg-gradient-to-br from-slate-900 via-slate-800 to-indigo-950 text-white rounded-3xl p-6 sm:p-8 shadow-xl relative overflow-hidden">
               <div className="absolute -right-12 -bottom-12 w-48 h-48 bg-primary-500/20 rounded-full blur-2xl" />
@@ -165,7 +261,7 @@ export const ContactSupportPage: React.FC = () => {
               <div className="relative z-10 space-y-4">
                 <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 text-primary-300 text-xs font-semibold backdrop-blur-xs">
                   <Headphones className="w-3.5 h-3.5" />
-                  <span>Customer Care & Technical Help</span>
+                  <span>Customer Care &amp; Technical Help</span>
                 </div>
 
                 <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-white leading-tight">
@@ -173,7 +269,7 @@ export const ContactSupportPage: React.FC = () => {
                 </h1>
 
                 <p className="text-slate-300 text-sm leading-relaxed">
-                  Have questions about your billing account, subscription plans, or need technical assistance? Our dedicated support team is here to assist you.
+                  Have questions about your billing account, subscription plans, or need technical assistance? Submit a ticket and our support team will assist you.
                 </p>
 
                 <div className="pt-4 border-t border-white/10 space-y-3.5">
@@ -183,8 +279,8 @@ export const ContactSupportPage: React.FC = () => {
                     </div>
                     <div>
                       <div className="text-[11px] text-slate-400 font-bold uppercase tracking-wider">Email Support</div>
-                      <div className="text-sm font-semibold text-white font-mono">support@billflow.in</div>
-                      <div className="text-[11px] text-slate-400">Response within 2 hours</div>
+                      <div className="text-sm font-semibold text-white font-mono">{supportContact.email}</div>
+                      <div className="text-[11px] text-slate-400">{supportContact.responseSla}</div>
                     </div>
                   </div>
 
@@ -194,8 +290,8 @@ export const ContactSupportPage: React.FC = () => {
                     </div>
                     <div>
                       <div className="text-[11px] text-slate-400 font-bold uppercase tracking-wider">Toll-Free Helpline</div>
-                      <div className="text-sm font-semibold text-white font-mono">+91 1800 200 4567</div>
-                      <div className="text-[11px] text-slate-400">Toll-free across India</div>
+                      <div className="text-sm font-semibold text-white font-mono">{supportContact.phone}</div>
+                      <div className="text-[11px] text-slate-400">{supportContact.regionNote}</div>
                     </div>
                   </div>
 
@@ -205,15 +301,15 @@ export const ContactSupportPage: React.FC = () => {
                     </div>
                     <div>
                       <div className="text-[11px] text-slate-400 font-bold uppercase tracking-wider">Business Operating Hours</div>
-                      <div className="text-sm font-medium text-white">Monday – Saturday</div>
-                      <div className="text-[11px] text-slate-400">9:00 AM – 7:00 PM IST</div>
+                      <div className="text-sm font-medium text-white">{supportContact.operatingDays}</div>
+                      <div className="text-[11px] text-slate-400">{supportContact.operatingHours}</div>
                     </div>
                   </div>
                 </div>
               </div>
             </div>
 
-            {/* Quick Tips / Security Box */}
+            {/* Quick Guidance Box */}
             <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-xs space-y-3">
               <div className="flex items-center gap-2 text-xs font-bold text-slate-800">
                 <ShieldCheck className="w-4 h-4 text-primary-600" />
@@ -222,11 +318,11 @@ export const ContactSupportPage: React.FC = () => {
               <ul className="text-xs text-slate-600 space-y-2 leading-relaxed">
                 <li className="flex items-start gap-2">
                   <span className="w-1.5 h-1.5 rounded-full bg-primary-500 mt-1.5 shrink-0" />
-                  <span><strong>Login Issues:</strong> Try using the one-click demo credentials on the login screen if testing offline.</span>
+                  <span><strong>Subscription &amp; Billing:</strong> Include your Business ID when inquiring about renewals or payment references.</span>
                 </li>
                 <li className="flex items-start gap-2">
                   <span className="w-1.5 h-1.5 rounded-full bg-primary-500 mt-1.5 shrink-0" />
-                  <span><strong>GST & Invoices:</strong> Invoice numbering and tax preferences can be updated directly from Store Settings.</span>
+                  <span><strong>GST &amp; Invoices:</strong> Invoice numbering and tax preferences can be updated directly from Store Settings.</span>
                 </li>
               </ul>
             </div>
@@ -242,22 +338,24 @@ export const ContactSupportPage: React.FC = () => {
                       Send Us a Message
                     </h2>
                     <p className="text-xs sm:text-sm text-slate-500 mt-1">
-                      Fill out the details below and our team will get back to you shortly.
+                      Fill out the details below to create a tracked support ticket.
                     </p>
                   </div>
 
-                  {/* Demo Simulation Notice */}
-                  <div className="mb-5 p-3.5 bg-amber-50 border border-amber-200/70 rounded-2xl flex items-start gap-2.5 text-xs text-amber-800">
-                    <Sparkles className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-                    <div>
-                      <span className="font-bold">Frontend Demonstration:</span> Submitting this form tests local client-side validation and simulated ticket generation. No real email will be transmitted.
+                  {isAuthenticated && currentTenant && (
+                    <div className="mb-5 px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-[11px] text-slate-600 flex items-center justify-between gap-2">
+                      <span>
+                        Business: <strong className="text-slate-900">{currentTenant.name}</strong>
+                      </span>
+                      <span className="font-mono font-bold text-primary-600">
+                        {formatBusinessId(currentTenant.id)}
+                      </span>
                     </div>
-                  </div>
+                  )}
 
                   <form onSubmit={handleSubmit} className="space-y-4" noValidate>
                     {/* Name & Email Row */}
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                      {/* Name */}
                       <div>
                         <label className="block text-xs font-bold text-slate-700 mb-1.5">
                           Full Name <span className="text-red-500">*</span>
@@ -287,7 +385,6 @@ export const ContactSupportPage: React.FC = () => {
                         )}
                       </div>
 
-                      {/* Email */}
                       <div>
                         <label className="block text-xs font-bold text-slate-700 mb-1.5">
                           Work Email Address <span className="text-red-500">*</span>
@@ -337,7 +434,7 @@ export const ContactSupportPage: React.FC = () => {
                             errors.category ? 'border-red-300 focus:border-red-500' : 'border-slate-200 focus:border-primary-500'
                           }`}
                         >
-                          {CATEGORIES.map((c) => (
+                          {SUPPORT_CATEGORIES.map((c) => (
                             <option key={c.value} value={c.value}>
                               {c.label}
                             </option>
@@ -382,7 +479,7 @@ export const ContactSupportPage: React.FC = () => {
                       )}
                     </div>
 
-                    {/* Message Area */}
+                    {/* Detailed Message */}
                     <div>
                       <label className="block text-xs font-bold text-slate-700 mb-1.5">
                         Detailed Message <span className="text-red-500">*</span>
@@ -410,7 +507,7 @@ export const ContactSupportPage: React.FC = () => {
                     {/* Action buttons */}
                     <div className="pt-2 flex items-center justify-between gap-3">
                       <Link
-                        to="/login"
+                        to={backPath}
                         className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-500 hover:text-slate-800 transition-colors py-2"
                       >
                         <ArrowLeft className="w-3.5 h-3.5" />
@@ -425,7 +522,7 @@ export const ContactSupportPage: React.FC = () => {
                         {loading ? (
                           <>
                             <div className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                            <span>Submitting Demo Ticket...</span>
+                            <span>Submitting Ticket...</span>
                           </>
                         ) : (
                           <>
@@ -438,7 +535,7 @@ export const ContactSupportPage: React.FC = () => {
                   </form>
                 </>
               ) : (
-                /* Success Feedback State */
+                /* Success Confirmation State */
                 <div className="py-6 text-center space-y-6 animate-fade-in">
                   <div className="w-16 h-16 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto shadow-xs border border-emerald-100">
                     <CheckCircle2 className="w-8 h-8" />
@@ -446,18 +543,18 @@ export const ContactSupportPage: React.FC = () => {
 
                   <div className="space-y-1">
                     <h2 className="text-xl font-black text-slate-900 tracking-tight">
-                      Support Request Simulated
+                      Support Ticket Created
                     </h2>
                     <p className="text-xs sm:text-sm text-slate-500 max-w-md mx-auto leading-relaxed">
-                      Your test support inquiry has been recorded in the frontend demo session.
+                      Your request has been logged with status <strong>{submittedData.status}</strong>. Save your Ticket ID for tracking updates.
                     </p>
                   </div>
 
                   {/* Ticket Summary Card */}
                   <div className="bg-slate-50 border border-slate-200/80 rounded-2xl p-5 text-left space-y-3 max-w-md mx-auto text-xs">
                     <div className="flex items-center justify-between pb-2.5 border-b border-slate-200">
-                      <span className="text-slate-500 font-medium">Demo Ticket ID</span>
-                      <span className="font-mono font-bold text-primary-600 bg-primary-50 px-2 py-0.5 rounded-md border border-primary-100">
+                      <span className="text-slate-500 font-medium">Ticket ID</span>
+                      <span className="font-mono font-bold text-primary-600 bg-primary-50 px-2.5 py-0.5 rounded-md border border-primary-100">
                         {submittedData.ticketId}
                       </span>
                     </div>
@@ -473,13 +570,13 @@ export const ContactSupportPage: React.FC = () => {
                       </div>
                       <div>
                         <span className="text-slate-400 block text-[10px] uppercase font-bold">Category</span>
-                        <span className="font-semibold text-slate-800">
-                          {CATEGORIES.find((c) => c.value === submittedData.details.category)?.label || submittedData.details.category}
-                        </span>
+                        <span className="font-semibold text-slate-800">{submittedData.details.category}</span>
                       </div>
                       <div>
-                        <span className="text-slate-400 block text-[10px] uppercase font-bold">Logged At</span>
-                        <span className="font-semibold text-slate-800">{submittedData.submittedAt}</span>
+                        <span className="text-slate-400 block text-[10px] uppercase font-bold">Status</span>
+                        <span className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold border ${getStatusPillClass(submittedData.status)}`}>
+                          {submittedData.status}
+                        </span>
                       </div>
                     </div>
 
@@ -487,11 +584,6 @@ export const ContactSupportPage: React.FC = () => {
                       <span className="text-slate-400 block text-[10px] uppercase font-bold mb-0.5">Subject</span>
                       <span className="font-medium text-slate-800">{submittedData.details.subject}</span>
                     </div>
-                  </div>
-
-                  {/* Demo disclaimer */}
-                  <div className="p-3 bg-amber-50 rounded-xl border border-amber-200/60 text-xs text-amber-800 max-w-md mx-auto">
-                    <strong>Note:</strong> This is a UI demo only. In production, this would be routed to <code className="font-mono text-amber-900">support@billflow.in</code> with automated tracking.
                   </div>
 
                   {/* Actions */}
@@ -505,10 +597,10 @@ export const ContactSupportPage: React.FC = () => {
                     </button>
                     <button
                       type="button"
-                      onClick={() => navigate('/login')}
+                      onClick={() => navigate(backPath)}
                       className="btn-primary w-full sm:w-auto px-6 py-2.5 text-xs font-bold shadow-md cursor-pointer"
                     >
-                      Return to Login
+                      {backLabel}
                     </button>
                   </div>
                 </div>
@@ -517,10 +609,83 @@ export const ContactSupportPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Bottom Security / Copyright Footer */}
-        <div className="mt-8 text-center text-xs text-slate-400 flex items-center justify-center gap-2">
+        {/* Tenant-Isolated Owner Support Ticket History */}
+        {isAuthenticated && (
+          <div className="bg-white rounded-3xl border border-slate-200/80 shadow-sm p-6 sm:p-8 space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h2 className="text-base font-black text-slate-900 flex items-center gap-2">
+                  <MessageSquare className="w-4 h-4 text-primary-600" />
+                  <span>My Support Tickets</span>
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Showing tickets submitted by {currentTenant.name} ({formatBusinessId(currentTenant.id)})
+                </p>
+              </div>
+              <span className="px-2.5 py-1 rounded-full bg-slate-100 text-slate-600 text-[11px] font-bold">
+                {myTickets.length} {myTickets.length === 1 ? 'ticket' : 'tickets'}
+              </span>
+            </div>
+
+            {myTickets.length === 0 ? (
+              <div className="py-8 text-center text-xs text-slate-400 border border-dashed border-slate-200 rounded-2xl">
+                No support tickets submitted for your business yet.
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {myTickets.map(ticket => (
+                  <div key={ticket.id} className="p-4 rounded-2xl border border-slate-200 bg-slate-50/60 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono text-[11px] font-bold text-primary-600 bg-primary-50 px-2 py-0.5 rounded-md border border-primary-100">
+                          {ticket.ticketNumber}
+                        </span>
+                        <span className="text-xs font-bold text-slate-900">{ticket.subject}</span>
+                      </div>
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${getStatusPillClass(ticket.statusLabel)}`}>
+                        {ticket.statusLabel}
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-500">
+                      <span>{ticket.category}</span>
+                      <span>•</span>
+                      <span>{ticket.createdAt}</span>
+                    </div>
+
+                    {ticket.messages && ticket.messages.length > 0 && (
+                      <div className="space-y-1.5 pt-2 border-t border-slate-200/80">
+                        {ticket.messages.map(msg => (
+                          <div
+                            key={msg.id}
+                            className={`p-2.5 rounded-xl text-xs ${
+                              msg.role === 'admin'
+                                ? 'bg-indigo-50 border border-indigo-100 text-indigo-900'
+                                : 'bg-white border border-slate-200 text-slate-700'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between text-[10px] mb-1">
+                              <span className="font-bold">
+                                {msg.role === 'admin' ? `Support Team (${msg.sender})` : msg.sender}
+                              </span>
+                              <span className="text-slate-400">{msg.timestamp}</span>
+                            </div>
+                            <p className="leading-relaxed whitespace-pre-line">{msg.text}</p>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Bottom Footer */}
+        <div className="mt-4 text-center text-xs text-slate-400 flex items-center justify-center gap-2">
           <ShieldCheck className="w-3.5 h-3.5 text-slate-400" />
-          <span>BillFlow Cloud Platform • Support Portal Demo</span>
+          <span>BillFlow Cloud Platform • Support Portal</span>
         </div>
       </div>
     </div>

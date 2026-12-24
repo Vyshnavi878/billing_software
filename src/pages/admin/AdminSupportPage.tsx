@@ -24,14 +24,15 @@ import {
   type TicketMessage,
   type TicketAttachment,
 } from '../../data/adminDashboardData';
+import {
+  loadPersistedSupportTickets,
+  savePersistedSupportTickets,
+  SUPPORT_STATUSES,
+  type PersistedSupportTicket,
+} from '../../utils/supportTickets';
 import { formatBusinessId } from '../../utils/businessId';
 
-const STATUS_OPTIONS = [
-  { label: 'Open', value: 'Open' },
-  { label: 'In Progress', value: 'In Progress' },
-  { label: 'Resolved', value: 'Resolved' },
-  { label: 'Closed', value: 'Closed' },
-];
+const STATUS_OPTIONS = SUPPORT_STATUSES.map(label => ({ label, value: label }));
 
 const PAGE_SIZE_OPTIONS = [10, 25, 50, 100];
 
@@ -119,7 +120,26 @@ const getPriorityBadge = (priority: SupportTicket['priority']) => {
 
 export const AdminSupportPage: React.FC = () => {
   const { isAdminAuthenticated, currentRole, showToast } = useApp();
-  const [tickets, setTickets] = useState<SupportTicket[]>(mockSupportTickets);
+  const [tickets, setTickets] = useState<SupportTicket[]>(() => {
+    const persisted = loadPersistedSupportTickets();
+    const persistedIds = new Set(persisted.map(t => t.id));
+    return [...persisted, ...mockSupportTickets.filter(t => !persistedIds.has(t.id))];
+  });
+
+  // Persist changes to submitted/updated tickets so Owners see live Admin replies & status updates
+  useEffect(() => {
+    const persisted = loadPersistedSupportTickets();
+    const persistedIds = new Set(persisted.map(t => t.id));
+    const updatedPersisted: PersistedSupportTicket[] = tickets
+      .filter(t => persistedIds.has(t.id) || t.id.startsWith('sup-live-'))
+      .map(t => {
+        const orig = persisted.find(p => p.id === t.id);
+        return orig ? { ...orig, ...t } : t;
+      });
+    if (updatedPersisted.length > 0) {
+      savePersistedSupportTickets(updatedPersisted);
+    }
+  }, [tickets]);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [currentPage, setCurrentPage] = useState(1);

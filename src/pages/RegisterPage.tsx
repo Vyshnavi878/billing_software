@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import {
-  User, Mail, Phone, ArrowRight, AlertCircle, Sparkles, CheckCircle2, Shield,
+  User, Mail, Phone, Building2, Briefcase, ArrowRight, AlertCircle,
+  Sparkles, CheckCircle2, Shield,
 } from 'lucide-react';
 import {
   AuthSplitLayout,
@@ -10,6 +11,18 @@ import {
   AuthAlert,
 } from '../components/auth';
 import { Button } from '../components/ui';
+import { useApp } from '../context/AppContext';
+import { DEMO_ACCOUNTS } from '../data/demoAuthAccounts';
+
+const BUSINESS_TYPES = [
+  'Retail',
+  'Wholesale',
+  'Manufacturing',
+  'Services',
+  'Restaurant / Food',
+  'E-commerce',
+  'Others',
+] as const;
 
 const registerFeatures = [
   { icon: CheckCircle2, text: 'Instant GST tax invoices & thermal receipts' },
@@ -18,10 +31,16 @@ const registerFeatures = [
   { icon: Shield, text: 'GSTR-1 & GSTR-3B compliant reporting' },
 ];
 
+const normalizePhoneDigits = (value: string) => value.replace(/\D/g, '').slice(-10);
+
 export const RegisterPage: React.FC = () => {
   const navigate = useNavigate();
+  const { tenants, registerBusiness } = useApp();
 
   const [fullName, setFullName] = useState('');
+  const [businessName, setBusinessName] = useState('');
+  const [businessType, setBusinessType] = useState('');
+  const [customBusinessType, setCustomBusinessType] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
@@ -33,30 +52,71 @@ export const RegisterPage: React.FC = () => {
 
   const validate = () => {
     const errs: Record<string, string> = {};
-    if (!fullName.trim()) errs.fullName = 'Full name is required';
-    if (!email.trim()) {
-      errs.email = 'Email address is required';
-    } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
-      errs.email = 'Enter a valid email address';
+    const cleanEmail = email.trim().toLowerCase();
+    const cleanPhoneDigits = normalizePhoneDigits(phone);
+
+    if (!fullName.trim()) {
+      errs.fullName = 'Full name is required';
     }
+
+    if (!businessName.trim()) {
+      errs.businessName = 'Business / store name is required';
+    }
+
+    if (!businessType) {
+      errs.businessType = 'Please select a business type';
+    } else if (businessType === 'Others' && !customBusinessType.trim()) {
+      errs.customBusinessType = 'Please specify your business type';
+    }
+
+    if (!cleanEmail) {
+      errs.email = 'Email address is required';
+    } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      errs.email = 'Enter a valid email address';
+    } else {
+      const emailExists =
+        tenants.some(t => t.ownerEmail.trim().toLowerCase() === cleanEmail) ||
+        DEMO_ACCOUNTS.some(acc => acc.email.trim().toLowerCase() === cleanEmail);
+      if (emailExists) {
+        errs.email = 'An account with this email already exists';
+      }
+    }
+
     if (!phone.trim()) {
       errs.phone = 'Mobile number is required';
-    } else if (!/^\+?[\d\s-]{10,}$/.test(phone.trim())) {
+    } else if (!/^\+?[\d\s-]{10,}$/.test(phone.trim()) || cleanPhoneDigits.length < 10) {
       errs.phone = 'Enter a valid 10-digit mobile number';
+    } else {
+      const phoneExists = tenants.some(
+        t => normalizePhoneDigits(t.ownerPhone || '') === cleanPhoneDigits
+      );
+      if (phoneExists) {
+        errs.phone = 'This mobile number is already registered';
+      }
     }
+
     if (!password) {
       errs.password = 'Password is required';
     } else if (password.length < 8) {
       errs.password = 'Password must be at least 8 characters';
+    } else if (!/[A-Z]/.test(password) || !/[a-z]/.test(password)) {
+      errs.password = 'Include both uppercase and lowercase letters';
+    } else if (!/\d/.test(password)) {
+      errs.password = 'Include at least one number';
+    } else if (!/[^A-Za-z0-9]/.test(password)) {
+      errs.password = 'Include at least one special character';
     }
+
     if (!confirmPassword) {
       errs.confirmPassword = 'Please confirm your password';
     } else if (password !== confirmPassword) {
       errs.confirmPassword = 'Passwords do not match';
     }
+
     if (!agreeTerms) {
-      errs.agreeTerms = 'Please accept the Terms and Conditions to continue';
+      errs.agreeTerms = 'Please accept the Terms & Conditions and Privacy Policy';
     }
+
     return errs;
   };
 
@@ -68,20 +128,25 @@ export const RegisterPage: React.FC = () => {
       return;
     }
 
+    const resolvedBusinessType =
+      businessType === 'Others' ? customBusinessType.trim() : businessType;
+
     setErrors({});
     setLoading(true);
+
     setTimeout(() => {
-      const pendingRegistration = {
-        fullName: fullName.trim(),
-        email: email.trim(),
+      // Creates the Owner account + separate Business/Tenant record,
+      // defaults role strictly to Owner, and assigns a 14-day free trial from now.
+      registerBusiness({
+        businessName: businessName.trim(),
+        ownerName: fullName.trim(),
+        email: email.trim().toLowerCase(),
         phone: phone.trim(),
-        emailVerified: false,
-        phoneVerified: false,
-      };
-      sessionStorage.setItem('billing_pending_registration', JSON.stringify(pendingRegistration));
+        businessType: resolvedBusinessType,
+      });
       setLoading(false);
-      navigate('/verify-email');
-    }, 700);
+      navigate('/business/dashboard', { replace: true });
+    }, 550);
   };
 
   return (
@@ -148,6 +213,96 @@ export const RegisterPage: React.FC = () => {
             </p>
           )}
         </div>
+
+        {/* Business / Store Name & Business Type */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label htmlFor="reg-business-name" className="block text-sm font-semibold text-slate-700 mb-1.5">
+              Business / Store Name <span className="text-rose-500">*</span>
+            </label>
+            <div className="relative">
+              <Building2 className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" aria-hidden="true" />
+              <input
+                id="reg-business-name"
+                type="text"
+                value={businessName}
+                onChange={e => {
+                  setBusinessName(e.target.value);
+                  setErrors(prev => ({ ...prev, businessName: '' }));
+                }}
+                placeholder="e.g. Kumar Enterprises"
+                autoComplete="organization"
+                disabled={loading}
+                aria-invalid={!!errors.businessName || undefined}
+                className={`input-base pl-10 ${errors.businessName ? 'input-error' : ''}`}
+              />
+            </div>
+            {errors.businessName && (
+              <p role="alert" className="text-xs text-rose-600 mt-1 flex items-center gap-1 font-medium">
+                <AlertCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" /> {errors.businessName}
+              </p>
+            )}
+          </div>
+
+          <div>
+            <label htmlFor="reg-business-type" className="block text-sm font-semibold text-slate-700 mb-1.5">
+              Business Type <span className="text-rose-500">*</span>
+            </label>
+            <div className="relative">
+              <Briefcase className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" aria-hidden="true" />
+              <select
+                id="reg-business-type"
+                value={businessType}
+                onChange={e => {
+                  const val = e.target.value;
+                  setBusinessType(val);
+                  if (val !== 'Others') setCustomBusinessType('');
+                  setErrors(prev => ({ ...prev, businessType: '', customBusinessType: '' }));
+                }}
+                disabled={loading}
+                aria-invalid={!!errors.businessType || undefined}
+                className={`input-base pl-10 ${errors.businessType ? 'input-error' : ''}`}
+              >
+                <option value="">Select business type</option>
+                {BUSINESS_TYPES.map(type => (
+                  <option key={type} value={type}>{type}</option>
+                ))}
+              </select>
+            </div>
+            {errors.businessType && (
+              <p role="alert" className="text-xs text-rose-600 mt-1 flex items-center gap-1 font-medium">
+                <AlertCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" /> {errors.businessType}
+              </p>
+            )}
+          </div>
+        </div>
+
+        {/* Custom Business Type (shown when Others is selected) */}
+        {businessType === 'Others' && (
+          <div>
+            <label htmlFor="reg-custom-business-type" className="block text-sm font-semibold text-slate-700 mb-1.5">
+              Specify Business Type <span className="text-rose-500">*</span>
+            </label>
+            <input
+              id="reg-custom-business-type"
+              type="text"
+              value={customBusinessType}
+              onChange={e => {
+                setCustomBusinessType(e.target.value);
+                setErrors(prev => ({ ...prev, customBusinessType: '' }));
+              }}
+              placeholder="e.g. Clinic, Pharmacy, Boutique..."
+              disabled={loading}
+              aria-invalid={!!errors.customBusinessType || undefined}
+              className={`input-base ${errors.customBusinessType ? 'input-error' : ''}`}
+            />
+            {errors.customBusinessType && (
+              <p role="alert" className="text-xs text-rose-600 mt-1 flex items-center gap-1 font-medium">
+                <AlertCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" /> {errors.customBusinessType}
+              </p>
+            )}
+          </div>
+        )}
 
         {/* Email & Mobile */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -260,7 +415,7 @@ export const RegisterPage: React.FC = () => {
             <span className="leading-relaxed">
               I accept the{' '}
               <Link to="/support" className="text-primary-600 font-semibold hover:underline">
-                Terms and Conditions
+                Terms &amp; Conditions
               </Link>{' '}
               and{' '}
               <Link to="/support" className="text-primary-600 font-semibold hover:underline">

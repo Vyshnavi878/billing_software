@@ -1,23 +1,19 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import {
-  Clock, AlertTriangle, AlertCircle, Sparkles, CheckCircle2,
-  RefreshCw, ArrowRight, ShieldAlert, Eye, ChevronDown, Check,
+  Clock, AlertTriangle, AlertCircle, Sparkles,
+  RefreshCw, ArrowRight, ShieldAlert,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
-import type { OwnerSubscriptionState } from '../../types';
 
 export const SubscriptionStatusBanner: React.FC = () => {
   const {
     ownerSubscription,
-    setOwnerSubscriptionState,
-    setReadOnlyAllowed,
     renewOwnerSubscription,
   } = useApp();
 
   const navigate = useNavigate();
   const location = useLocation();
-  const [showTesterMenu, setShowTesterMenu] = useState(false);
 
   const {
     state,
@@ -26,26 +22,13 @@ export const SubscriptionStatusBanner: React.FC = () => {
     trialStartDate,
     trialExpiryDate,
     trialDaysRemaining = 0,
-    gracePeriodDaysRemaining,
     paidThroughDate,
-    readOnlyAllowed,
   } = ownerSubscription;
 
   // Don't show on admin routes
   if (location.pathname.startsWith('/admin')) {
     return null;
   }
-
-  const stateLabels: Record<OwnerSubscriptionState, string> = {
-    active: 'Active',
-    trial: 'Free Trial',
-    trial_expired: 'Trial Expired',
-    expiring_soon: 'Expiring Soon',
-    grace_period: 'Grace Period',
-    expired_restricted: 'Expired (Restricted)',
-    cancelled: 'Cancelled',
-    suspended: 'Suspended',
-  };
 
   const effectiveTrialExpiry = trialExpiryDate || expiryDate;
 
@@ -238,11 +221,6 @@ export const SubscriptionStatusBanner: React.FC = () => {
               </span>
               <span>
                 Your paid subscription expired on <strong>{expiryDate}</strong>. Business operation actions are restricted until renewed.
-                {readOnlyAllowed && (
-                  <span className="ml-1 text-rose-300 font-semibold underline">
-                    (Read-only records inspection enabled)
-                  </span>
-                )}
               </span>
             </div>
 
@@ -294,161 +272,14 @@ export const SubscriptionStatusBanner: React.FC = () => {
 
             <button
               type="button"
-              onClick={() => navigate('/subscription/suspended')}
-              className="px-3 py-1 bg-white text-red-900 rounded-lg font-bold hover:bg-slate-100 transition-colors"
+              onClick={() => navigate('/support')}
+              className="px-3 py-1 bg-white text-red-900 rounded-lg font-bold hover:bg-slate-100 transition-colors cursor-pointer"
             >
               Contact Support
             </button>
           </div>
         </div>
       )}
-
-      {/* ── Demo Testing Tool Strip (Easy scenario switching for evaluation) ── */}
-      <div className="bg-slate-100 border-t border-slate-200 px-4 py-1 text-[11px] text-slate-600 flex items-center justify-between gap-2 overflow-x-auto scrollbar-thin">
-        <div className="flex items-center gap-1.5 shrink-0">
-          <span className="font-bold text-slate-700 uppercase tracking-wider text-[10px] flex items-center gap-1">
-            <span className="w-1.5 h-1.5 rounded-full bg-primary-600" />
-            Mock State:
-          </span>
-          <span className="font-bold text-slate-900 bg-white px-2 py-0.5 rounded-md border border-slate-200">
-            {stateLabels[state]} {state === 'trial' ? `(${trialDaysRemaining}d)` : ''}
-          </span>
-        </div>
-
-        <div className="flex items-center gap-1 shrink-0">
-          <span className="text-[10px] text-slate-400 font-semibold uppercase mr-1">Simulate:</span>
-          
-          {/* Trial Tiers Testing Buttons */}
-          <button
-            type="button"
-            onClick={() => setOwnerSubscriptionState('trial', 14)}
-            className={`px-2 py-0.5 rounded text-[10px] font-semibold transition-all cursor-pointer ${
-              state === 'trial' && trialDaysRemaining > 7
-                ? 'bg-indigo-600 text-white font-bold'
-                : 'text-slate-600 hover:bg-slate-200'
-            }`}
-            title="Trial with 14 days remaining (> 7d)"
-          >
-            Trial (14d)
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setOwnerSubscriptionState('trial', 7)}
-            className={`px-2 py-0.5 rounded text-[10px] font-semibold transition-all cursor-pointer ${
-              state === 'trial' && trialDaysRemaining <= 7 && trialDaysRemaining > 3
-                ? 'bg-amber-600 text-white font-bold'
-                : 'text-slate-600 hover:bg-slate-200'
-            }`}
-            title="Trial with 7 days remaining (<= 7d)"
-          >
-            Trial (7d)
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setOwnerSubscriptionState('trial', 3)}
-            className={`px-2 py-0.5 rounded text-[10px] font-semibold transition-all cursor-pointer ${
-              state === 'trial' && trialDaysRemaining <= 3 && trialDaysRemaining > 1
-                ? 'bg-orange-600 text-white font-bold'
-                : 'text-slate-600 hover:bg-slate-200'
-            }`}
-            title="Trial with 3 days remaining (<= 3d)"
-          >
-            Trial (3d)
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setOwnerSubscriptionState('trial', 1)}
-            className={`px-2 py-0.5 rounded text-[10px] font-semibold transition-all cursor-pointer ${
-              state === 'trial' && trialDaysRemaining === 1
-                ? 'bg-rose-600 text-white font-bold'
-                : 'text-slate-600 hover:bg-slate-200'
-            }`}
-            title="Trial with 1 day remaining (1d)"
-          >
-            Trial (1d)
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setOwnerSubscriptionState('trial_expired');
-              navigate('/subscription/required');
-            }}
-            className={`px-2 py-0.5 rounded text-[10px] font-semibold transition-all cursor-pointer ${
-              state === 'trial_expired'
-                ? 'bg-red-700 text-white font-bold'
-                : 'text-rose-700 hover:bg-rose-100'
-            }`}
-            title="Trial expired (0 days) - redirect to Subscription Required"
-          >
-            Trial Expired
-          </button>
-
-          <span className="text-slate-300">|</span>
-
-          {/* Paid Plan States */}
-          <button
-            type="button"
-            onClick={() => setOwnerSubscriptionState('active')}
-            className={`px-2 py-0.5 rounded text-[10px] font-semibold transition-all cursor-pointer ${
-              state === 'active'
-                ? 'bg-emerald-700 text-white font-bold'
-                : 'text-slate-600 hover:bg-slate-200'
-            }`}
-          >
-            Active Paid
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setOwnerSubscriptionState('expired_restricted');
-              navigate('/subscription/required');
-            }}
-            className={`px-2 py-0.5 rounded text-[10px] font-semibold transition-all cursor-pointer ${
-              state === 'expired_restricted'
-                ? 'bg-slate-900 text-white font-bold'
-                : 'text-slate-600 hover:bg-slate-200'
-            }`}
-            title="Paid plan expired and past due"
-          >
-            Paid Expired
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setOwnerSubscriptionState('suspended');
-              navigate('/subscription/suspended');
-            }}
-            className={`px-2 py-0.5 rounded text-[10px] font-semibold transition-all cursor-pointer ${
-              state === 'suspended'
-                ? 'bg-red-900 text-white font-bold'
-                : 'text-slate-600 hover:bg-slate-200'
-            }`}
-          >
-            Suspended
-          </button>
-
-          {(state === 'expired_restricted' || state === 'trial_expired') && (
-            <button
-              type="button"
-              onClick={() => setReadOnlyAllowed(!readOnlyAllowed)}
-              className={`ml-1 px-2 py-0.5 rounded text-[10px] font-bold border transition-colors cursor-pointer ${
-                readOnlyAllowed
-                  ? 'bg-emerald-50 text-emerald-700 border-emerald-300'
-                  : 'bg-slate-200 text-slate-600 border-slate-300'
-              }`}
-              title="Toggle read-only inspection for past records"
-            >
-              {readOnlyAllowed ? '✓ Read-Only On' : 'Read-Only Off'}
-            </button>
-          )}
-        </div>
-      </div>
     </div>
   );
 };

@@ -1,20 +1,18 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  ShieldAlert, Phone, Mail, HelpCircle, Lock,
-  CheckCircle2, FileText, ArrowRight, X, AlertTriangle,
+  ShieldAlert, Phone, Mail, X, LogOut,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 
 export const SubscriptionSuspendedPage: React.FC = () => {
   const navigate = useNavigate();
-  const { ownerSubscription, setOwnerSubscriptionState, showToast } = useApp();
+  const { ownerSubscription, logout } = useApp();
   const [showSupportModal, setShowSupportModal] = useState(false);
 
-  const handleDemoReactivate = () => {
-    setOwnerSubscriptionState('active');
-    showToast('Demo account reactivated to Active state!', 'success');
-    navigate('/');
+  const handleLogout = () => {
+    logout();
+    navigate('/login', { replace: true });
   };
 
   return (
@@ -57,8 +55,8 @@ export const SubscriptionSuspendedPage: React.FC = () => {
         <div className="pt-2 flex flex-col sm:flex-row gap-3 justify-center">
           <button
             type="button"
-            onClick={() => setShowSupportModal(true)}
-            className="btn-primary py-2.5 px-6 text-xs font-bold shadow-md shadow-primary-600/20 flex items-center justify-center gap-2"
+            onClick={() => navigate('/support')}
+            className="btn-primary py-2.5 px-6 text-xs font-bold shadow-md shadow-primary-600/20 flex items-center justify-center gap-2 cursor-pointer"
           >
             <Mail className="w-4 h-4" />
             <span>Contact Support to Resolve</span>
@@ -66,10 +64,11 @@ export const SubscriptionSuspendedPage: React.FC = () => {
 
           <button
             type="button"
-            onClick={handleDemoReactivate}
-            className="btn-secondary py-2.5 px-5 text-xs font-bold text-emerald-700 hover:text-emerald-800 hover:bg-emerald-50 border-emerald-300"
+            onClick={handleLogout}
+            className="btn-secondary py-2.5 px-5 text-xs font-bold flex items-center justify-center gap-2"
           >
-            <span>Simulate Reactivation (Demo)</span>
+            <LogOut className="w-4 h-4" />
+            <span>Sign Out</span>
           </button>
         </div>
       </div>
